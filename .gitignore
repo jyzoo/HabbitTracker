@@ -1,0 +1,43 @@
+# Qt Creator / qmake
+*.user
+*.user.*
+*.pro.user
+*.pro.user.*
+*.qbs.user
+*.qmlproject.user
+.qmake.stash
+Makefile
+*.Debug
+*.Release
+debug/
+Debug/
+release/
+Release/
+build/
+cmake-build-*/
+
+# C++ and Qt generated files
+*.o
+*.obj
+*.a
+*.lib
+*.dll
+*.so
+*.dylib
+*.exe
+moc_*.cpp
+moc_*.h
+qrc_*.cpp
+ui_*.h
+*.pch
+*.pdb
+*.ilk
+*.idb
+*.manifest
+*.resources
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
