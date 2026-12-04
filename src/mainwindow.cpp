@@ -5,19 +5,40 @@
 #include "widgets.h"
 
 #include <QDate>
+#include <QApplication>
+#include <QCheckBox>
 #include <QDebug>
+#include <QEvent>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMessageBox>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QTime>
+#include <QTimeEdit>
+#include <QResizeEvent>
 #include <QVBoxLayout>
 #include <QUuid>
 
 MainWindow::MainWindow(QWidget *parent) : QWidget(parent)
 {
     setupUi();
+    m_reminderController = new ReminderController(this);
+    m_clockLabel->setText(QTime::currentTime().toString(QStringLiteral("HH:mm")));
+    connect(m_reminderController, &ReminderController::clockUpdated, this,
+            [this](const QString &timeText, const QDate &date) {
+                m_clockLabel->setText(timeText);
+                if (date != m_currentDate) {
+                    m_currentDate = date;
+                    refreshCards();
+                    refreshSummary();
+                }
+            });
+    connect(m_reminderController, &ReminderController::reminderTriggered, this, [this] {
+        m_reminderStatus->setText(QStringLiteral("Пора уделить время своим привычкам."));
+        QApplication::alert(this, 1000);
+    });
     loadSampleHabits();
     refreshCards();
     refreshSummary();
@@ -26,6 +47,13 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent)
 MainWindow::~MainWindow()
 {
     qDebug() << "[DESTROY] MainWindow";
+}
+
+void MainWindow::changeEvent(QEvent *event)
+{
+    QWidget::changeEvent(event);
+    if (event->type() == QEvent::WindowStateChange && m_reminderController)
+        m_reminderController->setClockUpdatesEnabled(!isMinimized());
 }
 
 void MainWindow::setupUi()
@@ -70,6 +98,9 @@ void MainWindow::setupUi()
     addButton->setObjectName("primaryButton");
     connect(addButton, &QPushButton::clicked, this, &MainWindow::addHabit);
     header->addWidget(addButton);
+    m_clockLabel = new QLabel(QStringLiteral("--:--"), this);
+    m_clockLabel->setStyleSheet("font-size:20px; font-weight:650; color:#536783;");
+    header->addWidget(m_clockLabel);
     root->addLayout(header);
 
     auto *stats = new QHBoxLayout;
@@ -91,6 +122,27 @@ void MainWindow::setupUi()
     m_goalProgress->setMaximumWidth(360);
     goalLayout->addWidget(m_goalProgress);
     root->addWidget(goalPanel);
+
+    auto *reminderRow = new QHBoxLayout;
+    m_reminderCheck = new QCheckBox(QStringLiteral("Напоминать каждый день"), this);
+    m_reminderTime = new QTimeEdit(QTime(20, 0), this);
+    m_reminderTime->setDisplayFormat(QStringLiteral("HH:mm"));
+    m_reminderTime->setEnabled(false);
+    m_reminderStatus = new QLabel(QStringLiteral("Напоминания выключены"), this);
+    m_reminderStatus->setStyleSheet("color:#718096; font-size:12px;");
+    reminderRow->addWidget(m_reminderCheck);
+    reminderRow->addWidget(m_reminderTime);
+    reminderRow->addStretch();
+    reminderRow->addWidget(m_reminderStatus);
+    root->addLayout(reminderRow);
+    connect(m_reminderCheck, &QCheckBox::toggled, this, [this](bool enabled) {
+        m_reminderTime->setEnabled(enabled);
+        m_reminderController->setReminderEnabled(enabled);
+        m_reminderStatus->setText(enabled ? QStringLiteral("Напоминание запланировано")
+                                          : QStringLiteral("Напоминания выключены"));
+    });
+    connect(m_reminderTime, &QTimeEdit::timeChanged, this,
+            [this](const QTime &time) { m_reminderController->setReminderTime(time); });
 
     auto *listHeading = new QHBoxLayout;
     auto *listTitle = new QLabel(QStringLiteral("Ваши привычки"), this);
@@ -174,6 +226,10 @@ void MainWindow::loadSampleHabits()
 
 void MainWindow::refreshCards()
 {
+    for (const auto &connection : std::as_const(m_completionConnections))
+        QObject::disconnect(connection);
+    m_completionConnections.clear();
+    m_cards.clear();
     while (QLayoutItem *item = m_cardLayout->takeAt(0)) {
         if (auto *widget = item->widget()) {
             m_cardLayout->removeWidget(widget);
@@ -184,7 +240,8 @@ void MainWindow::refreshCards()
     for (const Habit &habit : std::as_const(m_habits)) {
         auto *card = new HabitCard(habit, m_cardHost);
         card->setCompleted(habit.isCompletedOn(QDate::currentDate()), habit.currentStreak());
-        connect(card, &HabitCard::completeRequested, this, &MainWindow::toggleHabit);
+        m_cards.insert(habit.id, card);
+        connectCompletionAction(card, habit.isCompletedOn(QDate::currentDate()));
         connect(card, &HabitCard::editRequested, this, &MainWindow::editHabit);
         connect(card, &HabitCard::deleteRequested, this, &MainWindow::removeHabit);
         m_cardLayout->addWidget(card);
@@ -195,6 +252,7 @@ void MainWindow::refreshCards()
 void MainWindow::refreshSummary()
 {
     const QDate today = QDate::currentDate();
+    m_currentDate = today;
     m_dateLabel->setText(QLocale(QLocale::Russian).toString(today, QStringLiteral("dddd, d MMMM yyyy")));
     int done = 0;
     for (const Habit &habit : std::as_const(m_habits))
@@ -270,13 +328,46 @@ void MainWindow::toggleHabit(const QString &id)
     Habit *habit = findHabit(id);
     if (!habit)
         return;
-    const QString today = QDate::currentDate().toString(Qt::ISODate);
-    if (habit->completedDates.contains(today))
-        habit->completedDates.removeAll(today);
-    else
-        habit->completedDates.append(today);
-    refreshCards();
+    habit->isCompletedOn(QDate::currentDate()) ? undoHabitDone(id) : markHabitDone(id);
+}
+
+void MainWindow::markHabitDone(const QString &id)
+{
+    Habit *habit = findHabit(id);
+    if (!habit || habit->isCompletedOn(QDate::currentDate()))
+        return;
+    habit->completedDates.append(QDate::currentDate().toString(Qt::ISODate));
+    if (m_cards.contains(id) && !m_cards.value(id).isNull()) {
+        m_cards.value(id)->setCompleted(true, habit->currentStreak());
+        connectCompletionAction(m_cards.value(id), true);
+    }
     refreshSummary();
+}
+
+void MainWindow::undoHabitDone(const QString &id)
+{
+    Habit *habit = findHabit(id);
+    if (!habit)
+        return;
+    habit->completedDates.removeAll(QDate::currentDate().toString(Qt::ISODate));
+    if (m_cards.contains(id) && !m_cards.value(id).isNull()) {
+        m_cards.value(id)->setCompleted(false, habit->currentStreak());
+        connectCompletionAction(m_cards.value(id), false);
+    }
+    refreshSummary();
+}
+
+void MainWindow::connectCompletionAction(HabitCard *card, bool completed)
+{
+    const QString id = card->habitId();
+    if (m_completionConnections.contains(id))
+        QObject::disconnect(m_completionConnections.take(id));
+    const QMetaObject::Connection connection = completed
+        ? connect(card, &HabitCard::completeRequested, this,
+                  [this](const QString &habitId) { undoHabitDone(habitId); })
+        : connect(card, &HabitCard::completeRequested, this,
+                  [this](const QString &habitId) { markHabitDone(habitId); });
+    m_completionConnections.insert(id, connection);
 }
 
 void MainWindow::moveDemoWidget()

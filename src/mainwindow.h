@@ -2,7 +2,11 @@
 #define MAINWINDOW_H
 
 #include "habit.h"
+#include "remindercontroller.h"
 
+#include <QDate>
+#include <QHash>
+#include <QMetaObject>
 #include <QPointer>
 #include <QWidget>
 
@@ -14,6 +18,9 @@ class QVBoxLayout;
 class QHBoxLayout;
 class LogPanel;
 class LogButton;
+class QCheckBox;
+class QTimeEdit;
+class QEvent;
 
 class MainWindow : public QWidget
 {
@@ -21,6 +28,9 @@ class MainWindow : public QWidget
 public:
     explicit MainWindow(QWidget *parent = nullptr);
     ~MainWindow() override;
+
+protected:
+    void changeEvent(QEvent *event) override;
 
 private:
     void setupUi();
@@ -31,6 +41,9 @@ private:
     void editHabit(const QString &id);
     void removeHabit(const QString &id);
     void toggleHabit(const QString &id);
+    void markHabitDone(const QString &id);
+    void undoHabitDone(const QString &id);
+    void connectCompletionAction(HabitCard *card, bool completed);
     Habit *findHabit(const QString &id);
     void moveDemoWidget();
     void deleteDemoPanel();
@@ -45,7 +58,15 @@ private:
     QLabel *m_doneValue = nullptr;
     QLabel *m_goalValue = nullptr;
     QLabel *m_demoCaption = nullptr;
+    QLabel *m_clockLabel = nullptr;
+    QLabel *m_reminderStatus = nullptr;
     QProgressBar *m_goalProgress = nullptr;
+    QCheckBox *m_reminderCheck = nullptr;
+    QTimeEdit *m_reminderTime = nullptr;
+    ReminderController *m_reminderController = nullptr;
+    QHash<QString, QPointer<HabitCard>> m_cards;
+    QHash<QString, QMetaObject::Connection> m_completionConnections;
+    QDate m_currentDate;
     QPointer<LogPanel> m_demoPanel;
     QPointer<LogButton> m_demoMovable;
     QPointer<LogButton> m_demoDeleteButton;
