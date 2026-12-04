@@ -7,15 +7,17 @@ TARGET = HabitTracker
 SOURCES += \
     main.cpp \
     src/habit.cpp \
-    src/habitcard.cpp \
     src/habitdialog.cpp \
+    src/habitmodel.cpp \
+    src/habitdelegate.cpp \
     src/remindercontroller.cpp \
     src/mainwindow.cpp
 
 HEADERS += \
     src/habit.h \
-    src/habitcard.h \
     src/habitdialog.h \
+    src/habitmodel.h \
+    src/habitdelegate.h \
     src/remindercontroller.h \
     src/mainwindow.h \
     src/widgets.h

@@ -1,13 +1,12 @@
 #include "habitdialog.h"
+#include "widgets.h"
 
 #include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
-#include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
-#include <QSizePolicy>
 #include <QVBoxLayout>
 
 HabitDialog::HabitDialog(QWidget *parent) : QDialog(parent)
@@ -17,13 +16,11 @@ HabitDialog::HabitDialog(QWidget *parent) : QDialog(parent)
     auto *root = new QVBoxLayout(this);
     auto *form = new QFormLayout;
     form->setSpacing(12);
-    m_name = new QLineEdit(this);
-    m_name->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    m_name = new LogLineEdit(this);
     m_name->setPlaceholderText(QStringLiteral("Например, выпить стакан воды"));
     m_description = new QPlainTextEdit(this);
     m_description->setPlaceholderText(QStringLiteral("Короткое описание"));
     m_description->setMaximumHeight(90);
-    m_description->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     form->addRow(QStringLiteral("Название"), m_name);
     form->addRow(QStringLiteral("Описание"), m_description);
 
