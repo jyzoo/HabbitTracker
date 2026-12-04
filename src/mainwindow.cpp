@@ -18,6 +18,8 @@
 #include <QTime>
 #include <QTimeEdit>
 #include <QResizeEvent>
+#include <QSizePolicy>
+#include <QSpacerItem>
 #include <QVBoxLayout>
 #include <QUuid>
 
@@ -47,6 +49,42 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent)
 MainWindow::~MainWindow()
 {
     qDebug() << "[DESTROY] MainWindow";
+}
+
+QSize MainWindow::sizeHint() const
+{
+    return QSize(960, 720);
+}
+
+QSize MainWindow::minimumSizeHint() const
+{
+    return QSize(720, 580);
+}
+
+void MainWindow::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+    QWidget *card = m_cardLayout && m_cardLayout->count() > 0
+        ? m_cardLayout->itemAt(0)->widget() : nullptr;
+    qDebug() << "[RESIZE] окно:" << event->size()
+             << "список:" << (m_scrollArea ? m_scrollArea->size() : QSize())
+             << "политика списка:" << (m_scrollArea
+                    ? m_scrollArea->sizePolicy().horizontalPolicy()
+                    : QSizePolicy::Preferred)
+             << "карточка sizeHint/minimumSizeHint:"
+             << (card ? card->sizeHint() : QSize())
+             << (card ? card->minimumSizeHint() : QSize());
+    qDebug() << "[SIZE] область списка =" << (m_scrollArea ? m_scrollArea->size() : QSize())
+             << "полоса прогресса =" << (m_goalProgress ? m_goalProgress->size() : QSize())
+             << "время напоминания =" << (m_reminderTime ? m_reminderTime->size() : QSize());
+    qDebug() << "[POLICY] список ="
+             << (m_scrollArea ? m_scrollArea->sizePolicy().horizontalPolicy() : QSizePolicy::Preferred)
+             << "/"
+             << (m_scrollArea ? m_scrollArea->sizePolicy().verticalPolicy() : QSizePolicy::Preferred)
+             << "поле напоминаний ="
+             << (m_reminderStatus ? m_reminderStatus->sizePolicy().horizontalPolicy() : QSizePolicy::Preferred)
+             << "/"
+             << (m_reminderStatus ? m_reminderStatus->sizePolicy().verticalPolicy() : QSizePolicy::Preferred);
 }
 
 void MainWindow::changeEvent(QEvent *event)
@@ -89,6 +127,7 @@ void MainWindow::setupUi()
     title->setObjectName("pageTitle");
     m_dateLabel = new QLabel(this);
     m_dateLabel->setStyleSheet("color:#718096; font-size:12px;");
+    m_dateLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     heading->addWidget(eyebrow);
     heading->addWidget(title);
     heading->addWidget(m_dateLabel);
@@ -96,10 +135,12 @@ void MainWindow::setupUi()
     header->addStretch();
     auto *addButton = new QPushButton(QStringLiteral("＋  Новая привычка"), this);
     addButton->setObjectName("primaryButton");
+    addButton->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
     connect(addButton, &QPushButton::clicked, this, &MainWindow::addHabit);
     header->addWidget(addButton);
     m_clockLabel = new QLabel(QStringLiteral("--:--"), this);
     m_clockLabel->setStyleSheet("font-size:20px; font-weight:650; color:#536783;");
+    m_clockLabel->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
     header->addWidget(m_clockLabel);
     root->addLayout(header);
 
@@ -120,16 +161,20 @@ void MainWindow::setupUi()
     m_goalProgress->setRange(0, 100);
     m_goalProgress->setTextVisible(false);
     m_goalProgress->setMaximumWidth(360);
+    m_goalProgress->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     goalLayout->addWidget(m_goalProgress);
     root->addWidget(goalPanel);
+    root->addSpacing(2);
 
     auto *reminderRow = new QHBoxLayout;
     m_reminderCheck = new QCheckBox(QStringLiteral("Напоминать каждый день"), this);
     m_reminderTime = new QTimeEdit(QTime(20, 0), this);
     m_reminderTime->setDisplayFormat(QStringLiteral("HH:mm"));
     m_reminderTime->setEnabled(false);
+    m_reminderTime->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
     m_reminderStatus = new QLabel(QStringLiteral("Напоминания выключены"), this);
     m_reminderStatus->setStyleSheet("color:#718096; font-size:12px;");
+    m_reminderStatus->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
     reminderRow->addWidget(m_reminderCheck);
     reminderRow->addWidget(m_reminderTime);
     reminderRow->addStretch();
@@ -158,6 +203,7 @@ void MainWindow::setupUi()
     m_cardLayout->setSpacing(10);
     m_scrollArea = new QScrollArea(this);
     m_scrollArea->setWidgetResizable(true);
+    m_scrollArea->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     m_scrollArea->setWidget(m_cardHost);
     root->addWidget(m_scrollArea, 1);
 
@@ -246,7 +292,8 @@ void MainWindow::refreshCards()
         connect(card, &HabitCard::deleteRequested, this, &MainWindow::removeHabit);
         m_cardLayout->addWidget(card);
     }
-    m_cardLayout->addStretch();
+    m_cardLayout->addSpacerItem(new QSpacerItem(0, 0, QSizePolicy::Minimum,
+                                               QSizePolicy::Expanding));
 }
 
 void MainWindow::refreshSummary()

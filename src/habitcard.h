@@ -4,6 +4,7 @@
 #include "habit.h"
 
 #include <QFrame>
+#include <QSize>
 
 class QLabel;
 class QPushButton;
@@ -13,6 +14,8 @@ class HabitCard : public QFrame
     Q_OBJECT
 public:
     explicit HabitCard(const Habit &habit, QWidget *parent = nullptr);
+    QSize sizeHint() const override;
+    QSize minimumSizeHint() const override;
     QString habitId() const { return m_habit.id; }
     void setCompleted(bool completed, int streak);
 

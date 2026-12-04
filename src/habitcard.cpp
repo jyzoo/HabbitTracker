@@ -4,6 +4,7 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QStyle>
+#include <QSizePolicy>
 #include <QVBoxLayout>
 
 HabitCard::HabitCard(const Habit &habit, QWidget *parent)
@@ -12,6 +13,8 @@ HabitCard::HabitCard(const Habit &habit, QWidget *parent)
     qDebug() << "[CREATE] HabitCard" << habit.id << habit.name;
     setObjectName(QStringLiteral("habitCard_%1").arg(habit.id));
     setProperty("class", "habitCard");
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
+    setMinimumSize(320, 86);
     setStyleSheet("QFrame.habitCard { background:#fff; border:1px solid #e6eaf0; border-radius:14px; }"
                   "QFrame.habitCard QLabel { border:none; }");
     auto *row = new QHBoxLayout(this);
@@ -33,6 +36,9 @@ HabitCard::HabitCard(const Habit &habit, QWidget *parent)
     auto *edit = new QPushButton(QStringLiteral("Изменить"), this);
     auto *remove = new QPushButton(QStringLiteral("Удалить"), this);
     m_completeButton = new QPushButton(this);
+    edit->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
+    remove->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
+    m_completeButton->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
     edit->setObjectName("quietButton");
     remove->setObjectName("quietButton");
     m_completeButton->setObjectName("completeButton");
@@ -45,6 +51,16 @@ HabitCard::HabitCard(const Habit &habit, QWidget *parent)
             [this] { emit editRequested(m_habit.id); });
     connect(remove, &QPushButton::clicked, this,
             [this] { emit deleteRequested(m_habit.id); });
+}
+
+QSize HabitCard::sizeHint() const
+{
+    return QSize(680, 104);
+}
+
+QSize HabitCard::minimumSizeHint() const
+{
+    return QSize(320, 86);
 }
 
 void HabitCard::setCompleted(bool completed, int streak)

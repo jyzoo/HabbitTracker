@@ -8,6 +8,7 @@
 #include <QHash>
 #include <QMetaObject>
 #include <QPointer>
+#include <QSize>
 #include <QWidget>
 
 class HabitCard;
@@ -21,6 +22,7 @@ class LogButton;
 class QCheckBox;
 class QTimeEdit;
 class QEvent;
+class QResizeEvent;
 
 class MainWindow : public QWidget
 {
@@ -28,9 +30,12 @@ class MainWindow : public QWidget
 public:
     explicit MainWindow(QWidget *parent = nullptr);
     ~MainWindow() override;
+    QSize sizeHint() const override;
+    QSize minimumSizeHint() const override;
 
 protected:
     void changeEvent(QEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
 
 private:
     void setupUi();
