@@ -2,12 +2,17 @@
 
 #include "habitdelegate.h"
 #include "habitdialog.h"
-#include "widgets.h"
+#include "digitfilter.h"
+#include "eventfilterpage.h"
+#include "drawingcanvas.h"
+#include "animationpage.h"
+#include "parserpage.h"
+#include "filemanagerpage.h"
 #include "widgets.h"
 
 #include <QApplication>
+#include <QCloseEvent>
 #include <QCheckBox>
-#include <QDateTime>
 #include <QEvent>
 #include <QDebug>
 #include <QFormLayout>
@@ -16,10 +21,12 @@
 #include <QListView>
 #include <QMessageBox>
 #include <QProgressBar>
+#include <QShortcut>
+#include <QSortFilterProxyModel>
+#include <QTabWidget>
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QSizePolicy>
-#include <QSpacerItem>
 #include <QTimeEdit>
 #include <QVBoxLayout>
 
@@ -54,6 +61,10 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent)
         updateSelectedActions();
     });
     connect(m_model, &QAbstractItemModel::rowsRemoved, this, [this] {
+        refreshSummary();
+        updateSelectedActions();
+    });
+    connect(m_model, &QAbstractItemModel::modelReset, this, [this] {
         refreshSummary();
         updateSelectedActions();
     });
@@ -103,6 +114,39 @@ void MainWindow::changeEvent(QEvent *event)
         m_reminderController->setClockUpdatesEnabled(!isMinimized());
 }
 
+bool MainWindow::event(QEvent *event)
+{
+    const bool handled = QWidget::event(event);
+    if (m_eventFilterPage && event->type() == QEvent::WindowActivate)
+        m_eventFilterPage->appendLog(QStringLiteral("[EVENT] окно активировано"));
+    else if (m_eventFilterPage && event->type() == QEvent::WindowDeactivate)
+        m_eventFilterPage->appendLog(QStringLiteral("[EVENT] окно деактивировано"));
+    return handled;
+}
+
+void MainWindow::closeEvent(QCloseEvent *event)
+{
+    const auto answer = QMessageBox::question(
+        this, QStringLiteral("Закрыть HabitTracker?"),
+        QStringLiteral("Данные привычек будут сохранены. Завершить работу?"),
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);
+    if (answer != QMessageBox::Yes) {
+        event->ignore();
+        if (m_eventFilterPage)
+            m_eventFilterPage->appendLog(QStringLiteral("[CLOSE] закрытие отменено -> ignore()"));
+        return;
+    }
+    if (m_fileManagerPage)
+        m_fileManagerPage->saveCurrentDirectory();
+    else if (m_model)
+        m_model->saveNow();
+    if (m_parserPage)
+        m_parserPage->shutdown();
+    if (m_eventFilterPage)
+        m_eventFilterPage->appendLog(QStringLiteral("[CLOSE] данные сохранены -> accept()"));
+    event->accept();
+}
+
 void MainWindow::setupUi()
 {
     setObjectName(QStringLiteral("MainWindow"));
@@ -131,8 +175,14 @@ void MainWindow::setupUi()
     )");
 
     auto *root = new QVBoxLayout(this);
-    root->setContentsMargins(32, 24, 32, 22);
+    root->setContentsMargins(10, 10, 10, 10);
     root->setSpacing(15);
+    m_tabs = new QTabWidget(this);
+    root->addWidget(m_tabs);
+    auto *dashboard = new QWidget(m_tabs);
+    auto *dashboardLayout = new QVBoxLayout(dashboard);
+    dashboardLayout->setContentsMargins(24, 20, 24, 18);
+    dashboardLayout->setSpacing(12);
 
     auto *header = new QHBoxLayout;
     auto *heading = new QVBoxLayout;
@@ -158,7 +208,7 @@ void MainWindow::setupUi()
     m_clockLabel->setStyleSheet("font-size:20px; font-weight:650; color:#536783;");
     m_clockLabel->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
     header->addWidget(m_clockLabel, 0, Qt::AlignRight | Qt::AlignVCenter);
-    root->addLayout(header);
+    dashboardLayout->addLayout(header);
 
     auto *stats = new QHBoxLayout;
     stats->setSpacing(12);
@@ -179,7 +229,7 @@ void MainWindow::setupUi()
     makeStat(QStringLiteral("Активных привычек"), &m_countValue);
     makeStat(QStringLiteral("Выполнено сегодня"), &m_doneValue);
     makeStat(QStringLiteral("Дневная цель"), &m_goalValue);
-    root->addLayout(stats);
+    dashboardLayout->addLayout(stats);
 
     auto *goalPanel = new QFrame(this);
     goalPanel->setObjectName("statCard");
@@ -197,7 +247,7 @@ void MainWindow::setupUi()
     m_goalProgress->setMaximumWidth(360);
     goalRow->addWidget(m_goalProgress);
     goalLayout->addLayout(goalRow);
-    root->addWidget(goalPanel);
+    dashboardLayout->addWidget(goalPanel);
 
     auto *reminderRow = new QHBoxLayout;
     m_reminderCheck = new QCheckBox(QStringLiteral("Напоминать каждый день"), this);
@@ -213,7 +263,7 @@ void MainWindow::setupUi()
     reminderRow->addWidget(m_reminderTime);
     reminderRow->addStretch();
     reminderRow->addWidget(m_reminderStatus);
-    root->addLayout(reminderRow);
+    dashboardLayout->addLayout(reminderRow);
     connect(m_reminderCheck, &QCheckBox::toggled, this, [this](bool enabled) {
         m_reminderTime->setEnabled(enabled);
         m_reminderController->setReminderEnabled(enabled);
@@ -231,18 +281,28 @@ void MainWindow::setupUi()
     auto *hint = new QLabel(QStringLiteral("Двойной клик по названию — быстрое редактирование"), this);
     hint->setObjectName("eyebrow");
     listHeading->addWidget(hint);
-    root->addLayout(listHeading);
+    m_searchEdit = new QLineEdit(dashboard);
+    m_searchEdit->setPlaceholderText(QStringLiteral("Поиск привычек (Ctrl+F)"));
+    m_searchEdit->setClearButtonEnabled(true);
+    dashboardLayout->addWidget(m_searchEdit);
+    dashboardLayout->addLayout(listHeading);
 
     m_habitView = new QListView(this);
     m_habitView->setObjectName("habitListView");
-    m_habitView->setModel(m_model);
+    m_proxyModel = new QSortFilterProxyModel(this);
+    m_proxyModel->setSourceModel(m_model);
+    m_proxyModel->setFilterCaseSensitivity(Qt::CaseInsensitive);
+    m_proxyModel->setFilterKeyColumn(0);
+    m_habitView->setModel(m_proxyModel);
     m_habitView->setItemDelegate(new HabitDelegate(m_habitView));
     m_habitView->setEditTriggers(QAbstractItemView::DoubleClicked);
     m_habitView->setSelectionMode(QAbstractItemView::SingleSelection);
     m_habitView->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     m_habitView->setSpacing(2);
     m_habitView->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-    root->addWidget(m_habitView, 1);
+    dashboardLayout->addWidget(m_habitView, 1);
+    connect(m_searchEdit, &QLineEdit::textChanged, m_proxyModel,
+            &QSortFilterProxyModel::setFilterFixedString);
 
     auto *actions = new QHBoxLayout;
     m_completeButton = new QPushButton(this);
@@ -258,7 +318,7 @@ void MainWindow::setupUi()
     actions->addWidget(m_editButton);
     actions->addWidget(m_removeButton);
     actions->addStretch();
-    root->addLayout(actions);
+    dashboardLayout->addLayout(actions);
 
     // Interactive ownership demonstration for Lab 2.
     m_demoRowLayout = new QHBoxLayout;
@@ -279,7 +339,39 @@ void MainWindow::setupUi()
     m_demoRowLayout->addWidget(moveButton);
     m_demoRowLayout->addWidget(m_demoOwnerButton);
     m_demoRowLayout->addStretch();
-    root->addLayout(m_demoRowLayout);
+    dashboardLayout->addLayout(m_demoRowLayout);
+
+    m_eventFilterPage = new EventFilterPage(m_tabs);
+    m_drawingPage = new DrawingLabPage(m_tabs);
+    m_animationPage = new AnimationPage(m_tabs);
+    m_parserPage = new ParserPage(m_tabs);
+    m_fileManagerPage = new FileManagerPage(m_model, m_tabs);
+    m_tabs->addTab(dashboard, QStringLiteral("Привычки"));
+    m_tabs->addTab(m_drawingPage, QStringLiteral("Холст (ЛР6)"));
+    m_tabs->addTab(m_eventFilterPage, QStringLiteral("События (ЛР7)"));
+    m_tabs->addTab(m_animationPage, QStringLiteral("Анимация (ЛР8)"));
+    m_tabs->addTab(m_parserPage, QStringLiteral("Файловый поток (ЛР9)"));
+    m_tabs->addTab(m_fileManagerPage, QStringLiteral("Файлы (ЛР10)"));
+    m_tabs->setCurrentIndex(0);
+
+    m_hotkeyFilter = new HotkeyFilter(this);
+    qApp->installEventFilter(m_hotkeyFilter);
+    connect(m_hotkeyFilter, &HotkeyFilter::findRequested, this, [this] {
+        m_tabs->setCurrentWidget(m_tabs->widget(0));
+        m_searchEdit->setFocus();
+        m_searchEdit->selectAll();
+    });
+    auto *saveShortcut = new QShortcut(QKeySequence::Save, this);
+    saveShortcut->setContext(Qt::ApplicationShortcut);
+    connect(saveShortcut, &QShortcut::activated, this, [this] {
+        m_model->saveNow();
+        m_eventFilterPage->saveSession();
+        m_reminderStatus->setText(QStringLiteral("Данные сохранены"));
+        qDebug() << "[SAVE] данные привычек сохранены (Ctrl+S)";
+    });
+    auto *newShortcut = new QShortcut(QKeySequence::New, this);
+    newShortcut->setContext(Qt::ApplicationShortcut);
+    connect(newShortcut, &QShortcut::activated, this, &MainWindow::addHabit);
 }
 
 void MainWindow::refreshSummary()
@@ -319,12 +411,13 @@ void MainWindow::addHabit()
         return;
     }
     m_model->insertHabit(habit);
-    m_habitView->setCurrentIndex(m_model->index(m_model->rowCount() - 1, 0));
+    m_habitView->setCurrentIndex(m_proxyModel->mapFromSource(
+        m_model->index(m_model->rowCount() - 1, 0)));
 }
 
 void MainWindow::editSelectedHabit()
 {
-    const QModelIndex current = m_habitView->currentIndex();
+    const QModelIndex current = sourceCurrentIndex();
     if (!current.isValid())
         return;
     HabitDialog dialog(this);
@@ -342,7 +435,7 @@ void MainWindow::editSelectedHabit()
 
 void MainWindow::removeSelectedHabit()
 {
-    const QModelIndex current = m_habitView->currentIndex();
+    const QModelIndex current = sourceCurrentIndex();
     if (!current.isValid())
         return;
     m_model->removeRow(current.row());
@@ -379,16 +472,21 @@ void MainWindow::connectCompletionAction(bool completed)
 
 void MainWindow::markSelectedCompleted()
 {
-    const QModelIndex current = m_habitView->currentIndex();
+    const QModelIndex current = sourceCurrentIndex();
     if (current.isValid())
         m_model->setData(current, true, HabitModel::CompletedRole);
 }
 
 void MainWindow::undoSelectedCompletion()
 {
-    const QModelIndex current = m_habitView->currentIndex();
+    const QModelIndex current = sourceCurrentIndex();
     if (current.isValid())
         m_model->setData(current, false, HabitModel::CompletedRole);
+}
+
+QModelIndex MainWindow::sourceCurrentIndex() const
+{
+    return m_proxyModel ? m_proxyModel->mapToSource(m_habitView->currentIndex()) : QModelIndex();
 }
 
 void MainWindow::moveDemoWidget()

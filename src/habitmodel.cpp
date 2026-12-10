@@ -1,18 +1,119 @@
 #include "habitmodel.h"
 
 #include <QDebug>
+#include <QDataStream>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonParseError>
+#include <QSaveFile>
 #include <QSettings>
+#include <QStandardPaths>
+#include <QTextStream>
 #include <QUuid>
+
+namespace {
+constexpr quint32 kBinaryMagic = 0x48425452; // HBTR
+constexpr quint16 kBinaryVersion = 1;
+
+QJsonObject toJson(const Habit &habit)
+{
+    QJsonArray days;
+    for (int day : habit.activeDays)
+        days.append(day);
+    QJsonArray completed;
+    for (const QString &date : habit.completedDates)
+        completed.append(date);
+    return {{QStringLiteral("id"), habit.id},
+            {QStringLiteral("name"), habit.name},
+            {QStringLiteral("description"), habit.description},
+            {QStringLiteral("everyDay"), habit.everyDay},
+            {QStringLiteral("activeDays"), days},
+            {QStringLiteral("createdOn"), habit.createdOn.toString(Qt::ISODate)},
+            {QStringLiteral("completedDates"), completed}};
+}
+
+bool fromJson(const QJsonValue &value, Habit *habit)
+{
+    if (!value.isObject() || !habit)
+        return false;
+    const QJsonObject object = value.toObject();
+    Habit result;
+    result.id = object.value(QStringLiteral("id")).toString();
+    result.name = object.value(QStringLiteral("name")).toString().trimmed();
+    if (result.id.isEmpty() || result.name.isEmpty())
+        return false;
+    result.description = object.value(QStringLiteral("description")).toString();
+    result.everyDay = object.value(QStringLiteral("everyDay")).toBool(true);
+    for (const QJsonValue &day : object.value(QStringLiteral("activeDays")).toArray()) {
+        const int number = day.toInt();
+        if (number < 1 || number > 7)
+            return false;
+        result.activeDays.append(number);
+    }
+    result.createdOn = QDate::fromString(object.value(QStringLiteral("createdOn")).toString(),
+                                         Qt::ISODate);
+    if (!result.createdOn.isValid())
+        result.createdOn = QDate::currentDate();
+    for (const QJsonValue &date : object.value(QStringLiteral("completedDates")).toArray()) {
+        const QString text = date.toString();
+        if (!QDate::fromString(text, Qt::ISODate).isValid())
+            return false;
+        result.completedDates.append(text);
+    }
+    *habit = result;
+    return true;
+}
+
+QString escapeField(QString value)
+{
+    value.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+    value.replace(QLatin1Char('\t'), QStringLiteral("\\t"));
+    value.replace(QLatin1Char('\r'), QStringLiteral("\\r"));
+    value.replace(QLatin1Char('\n'), QStringLiteral("\\n"));
+    return value;
+}
+
+QStringList splitEscaped(const QString &line, bool *ok)
+{
+    QStringList fields;
+    QString field;
+    bool escaped = false;
+    for (QChar ch : line) {
+        if (escaped) {
+            if (ch == QLatin1Char('t')) field += QLatin1Char('\t');
+            else if (ch == QLatin1Char('r')) field += QLatin1Char('\r');
+            else if (ch == QLatin1Char('n')) field += QLatin1Char('\n');
+            else if (ch == QLatin1Char('\\')) field += QLatin1Char('\\');
+            else { *ok = false; return {}; }
+            escaped = false;
+        } else if (ch == QLatin1Char('\\')) {
+            escaped = true;
+        } else if (ch == QLatin1Char('\t')) {
+            fields.append(field);
+            field.clear();
+        } else {
+            field += ch;
+        }
+    }
+    if (escaped) { *ok = false; return {}; }
+    fields.append(field);
+    return fields;
+}
+
+void setError(QString *error, const QString &message)
+{
+    if (error)
+        *error = message;
+}
+}
 
 HabitModel::HabitModel(QObject *parent) : QAbstractListModel(parent)
 {
     load();
-    QSettings settings;
-    settings.beginGroup(QStringLiteral("HabitTracker"));
-    const bool initialized = settings.value(QStringLiteral("initialized"), false).toBool();
-    settings.endGroup();
-    if (m_habits.isEmpty() && !initialized)
-        insertSampleHabits();
     qDebug() << "[MODEL] загружено привычек:" << m_habits.size();
 }
 
@@ -178,8 +279,23 @@ QString HabitModel::scheduleText(const Habit &habit)
 
 void HabitModel::load()
 {
+    QDir().mkpath(storageDirectory());
+    if (QFileInfo::exists(defaultJsonPath())) {
+        QString error;
+        if (!loadJson(defaultJsonPath(), &error))
+            qWarning() << "[PROJECT] не удалось загрузить JSON:" << error;
+        return;
+    }
+
+    // Однократный перенос старых записей из QSettings в JSON.
     QSettings settings;
     settings.beginGroup(QStringLiteral("HabitTracker"));
+    const bool migrated = settings.value(QStringLiteral("jsonMigrationDone"), false).toBool();
+    if (migrated) {
+        settings.endGroup();
+        return;
+    }
+    const bool initialized = settings.value(QStringLiteral("initialized"), false).toBool();
     const int count = settings.beginReadArray(QStringLiteral("habits"));
     m_habits.reserve(count);
     for (int i = 0; i < count; ++i) {
@@ -197,28 +313,257 @@ void HabitModel::load()
     }
     settings.endArray();
     settings.endGroup();
+    if (!m_habits.isEmpty()) {
+        save();
+    } else if (!initialized) {
+        insertSampleHabits();
+    }
+    settings.beginGroup(QStringLiteral("HabitTracker"));
+    settings.setValue(QStringLiteral("jsonMigrationDone"), true);
+    settings.endGroup();
+    settings.sync();
 }
 
 void HabitModel::save() const
 {
-    QSettings settings;
-    settings.beginGroup(QStringLiteral("HabitTracker"));
-    settings.remove(QStringLiteral("habits"));
-    settings.beginWriteArray(QStringLiteral("habits"), m_habits.size());
-    for (int i = 0; i < m_habits.size(); ++i) {
-        const Habit &habit = m_habits.at(i);
-        settings.setArrayIndex(i);
-        settings.setValue(QStringLiteral("id"), habit.id);
-        settings.setValue(QStringLiteral("name"), habit.name);
-        settings.setValue(QStringLiteral("description"), habit.description);
-        settings.setValue(QStringLiteral("everyDay"), habit.everyDay);
-        settings.setValue(QStringLiteral("activeDays"), QVariant::fromValue(habit.activeDays));
-        settings.setValue(QStringLiteral("createdOn"), habit.createdOn);
-        settings.setValue(QStringLiteral("completedDates"), habit.completedDates);
+    QString error;
+    if (!saveJson(defaultJsonPath(), &error))
+        qWarning() << "[PROJECT] ошибка автосохранения:" << error;
+}
+
+QString HabitModel::storageDirectory()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+}
+
+QString HabitModel::defaultJsonPath()
+{
+    return QDir(storageDirectory()).filePath(QStringLiteral("habits.json"));
+}
+
+bool HabitModel::saveJson(const QString &path, QString *error) const
+{
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QJsonArray habits;
+    for (const Habit &habit : m_habits)
+        habits.append(toJson(habit));
+    QJsonObject root{{QStringLiteral("format"), QStringLiteral("HabitTracker")},
+                     {QStringLiteral("version"), 1},
+                     {QStringLiteral("lastDirectory"), m_lastDirectory},
+                     {QStringLiteral("habits"), habits}};
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) {
+        setError(error, file.errorString());
+        return false;
     }
-    settings.endArray();
-    settings.setValue(QStringLiteral("initialized"), true);
-    settings.endGroup();
+    const QByteArray json = QJsonDocument(root).toJson(QJsonDocument::Indented);
+    if (file.write(json) != json.size()) {
+        setError(error, file.errorString());
+        file.cancelWriting();
+        return false;
+    }
+    if (!file.commit()) {
+        setError(error, file.errorString());
+        return false;
+    }
+    return true;
+}
+
+bool HabitModel::loadJson(const QString &path, QString *error)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        setError(error, file.errorString());
+        return false;
+    }
+    QJsonParseError parseError;
+    const QJsonDocument document = QJsonDocument::fromJson(file.readAll(), &parseError);
+    if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
+        setError(error, QStringLiteral("Некорректный JSON: %1").arg(parseError.errorString()));
+        return false;
+    }
+    const QJsonObject root = document.object();
+    if (root.value(QStringLiteral("format")).toString() != QStringLiteral("HabitTracker")
+        || root.value(QStringLiteral("version")).toInt() != 1
+        || !root.value(QStringLiteral("habits")).isArray()) {
+        setError(error, QStringLiteral("Файл имеет неизвестный формат или версию."));
+        return false;
+    }
+    m_lastDirectory = root.value(QStringLiteral("lastDirectory")).toString();
+    QVector<Habit> loaded;
+    const QJsonArray entries = root.value(QStringLiteral("habits")).toArray();
+    if (entries.size() > 100000) {
+        setError(error, QStringLiteral("В файле слишком много записей."));
+        return false;
+    }
+    for (const QJsonValue &entry : entries) {
+        Habit habit;
+        if (!fromJson(entry, &habit)) {
+            setError(error, QStringLiteral("Одна из записей привычек повреждена."));
+            return false;
+        }
+        loaded.append(habit);
+    }
+    replaceHabits(loaded);
+    return true;
+}
+
+bool HabitModel::exportText(const QString &path, QString *error) const
+{
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        setError(error, file.errorString());
+        return false;
+    }
+    QTextStream out(&file);
+    out.setEncoding(QStringConverter::Utf8);
+    out << "# HabitTracker TSV v1\n";
+    for (const Habit &habit : m_habits) {
+        QStringList days, dates;
+        for (int day : habit.activeDays) days.append(QString::number(day));
+        for (const QString &date : habit.completedDates) dates.append(date);
+        const QStringList fields{habit.id, habit.name, habit.description,
+                                 habit.everyDay ? QStringLiteral("1") : QStringLiteral("0"),
+                                 days.join(QLatin1Char(',')),
+                                 habit.createdOn.toString(Qt::ISODate),
+                                 dates.join(QLatin1Char(','))};
+        QStringList escaped;
+        for (const QString &field : fields) escaped.append(escapeField(field));
+        out << escaped.join(QLatin1Char('\t')) << '\n';
+    }
+    out.flush();
+    if (out.status() != QTextStream::Ok || !file.commit()) {
+        setError(error, file.errorString());
+        return false;
+    }
+    return true;
+}
+
+bool HabitModel::importText(const QString &path, QString *error)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        setError(error, file.errorString());
+        return false;
+    }
+    QTextStream in(&file);
+    in.setEncoding(QStringConverter::Utf8);
+    if (in.readLine() != QStringLiteral("# HabitTracker TSV v1")) {
+        setError(error, QStringLiteral("Неизвестный текстовый формат."));
+        return false;
+    }
+    QVector<Habit> loaded;
+    int lineNumber = 1;
+    while (!in.atEnd()) {
+        ++lineNumber;
+        const QString line = in.readLine();
+        if (line.isEmpty()) continue;
+        bool valid = true;
+        const QStringList fields = splitEscaped(line, &valid);
+        if (!valid || fields.size() != 7 || fields.at(0).isEmpty() || fields.at(1).trimmed().isEmpty()
+            || (fields.at(3) != QStringLiteral("0") && fields.at(3) != QStringLiteral("1"))) {
+            setError(error, QStringLiteral("Ошибка в строке %1.").arg(lineNumber));
+            return false;
+        }
+        Habit habit;
+        habit.id = fields.at(0);
+        habit.name = fields.at(1).trimmed();
+        habit.description = fields.at(2);
+        habit.everyDay = fields.at(3) == QStringLiteral("1");
+        for (const QString &day : fields.at(4).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            bool ok = false;
+            const int value = day.toInt(&ok);
+            if (!ok || value < 1 || value > 7) {
+                setError(error, QStringLiteral("Некорректный день в строке %1.").arg(lineNumber));
+                return false;
+            }
+            habit.activeDays.append(value);
+        }
+        habit.createdOn = QDate::fromString(fields.at(5), Qt::ISODate);
+        if (!habit.createdOn.isValid()) {
+            setError(error, QStringLiteral("Некорректная дата в строке %1.").arg(lineNumber));
+            return false;
+        }
+        habit.completedDates = fields.at(6).split(QLatin1Char(','), Qt::SkipEmptyParts);
+        for (const QString &date : habit.completedDates) {
+            if (!QDate::fromString(date, Qt::ISODate).isValid()) {
+                setError(error, QStringLiteral("Некорректная история выполнений в строке %1.").arg(lineNumber));
+                return false;
+            }
+        }
+        loaded.append(habit);
+    }
+    replaceHabits(loaded);
+    return true;
+}
+
+bool HabitModel::exportBinary(const QString &path, QString *error) const
+{
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) {
+        setError(error, file.errorString());
+        return false;
+    }
+    QDataStream out(&file);
+    out.setVersion(QDataStream::Qt_6_0);
+    out << kBinaryMagic << kBinaryVersion << quint32(m_habits.size());
+    for (const Habit &habit : m_habits)
+        out << habit.id << habit.name << habit.description << habit.everyDay
+            << habit.activeDays << habit.createdOn << habit.completedDates;
+    if (out.status() != QDataStream::Ok || !file.commit()) {
+        setError(error, file.errorString());
+        return false;
+    }
+    return true;
+}
+
+bool HabitModel::importBinary(const QString &path, QString *error)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        setError(error, file.errorString());
+        return false;
+    }
+    QDataStream in(&file);
+    in.setVersion(QDataStream::Qt_6_0);
+    quint32 magic = 0, count = 0;
+    quint16 version = 0;
+    in >> magic >> version >> count;
+    if (in.status() != QDataStream::Ok || magic != kBinaryMagic || version != kBinaryVersion
+        || count > 100000) {
+        setError(error, QStringLiteral("Бинарный файл повреждён или имеет неизвестное магическое число."));
+        return false;
+    }
+    QVector<Habit> loaded;
+    loaded.reserve(static_cast<qsizetype>(count));
+    for (quint32 i = 0; i < count; ++i) {
+        Habit habit;
+        in >> habit.id >> habit.name >> habit.description >> habit.everyDay
+           >> habit.activeDays >> habit.createdOn >> habit.completedDates;
+        if (in.status() != QDataStream::Ok || habit.id.isEmpty() || habit.name.trimmed().isEmpty()
+            || !habit.createdOn.isValid()) {
+            setError(error, QStringLiteral("Бинарный файл содержит повреждённую запись."));
+            return false;
+        }
+        loaded.append(habit);
+    }
+    replaceHabits(loaded);
+    return true;
+}
+
+void HabitModel::replaceHabits(QVector<Habit> habits)
+{
+    for (Habit &habit : habits) {
+        if (habit.id.isEmpty())
+            habit.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        if (!habit.createdOn.isValid())
+            habit.createdOn = QDate::currentDate();
+    }
+    beginResetModel();
+    m_habits = std::move(habits);
+    endResetModel();
+    save();
+    qDebug() << "[PROJECT] данные привычек заменены:" << m_habits.size();
 }
 
 void HabitModel::insertSampleHabits()

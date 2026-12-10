@@ -6,6 +6,7 @@
 
 #include <QDate>
 #include <QMetaObject>
+#include <QModelIndex>
 #include <QPointer>
 #include <QWidget>
 
@@ -18,8 +19,18 @@ class QTimeEdit;
 class QHBoxLayout;
 class QResizeEvent;
 class QEvent;
+class QCloseEvent;
 class LogPanel;
 class LogButton;
+class QTabWidget;
+class QLineEdit;
+class QSortFilterProxyModel;
+class EventFilterPage;
+class DrawingLabPage;
+class AnimationPage;
+class ParserPage;
+class FileManagerPage;
+class HotkeyFilter;
 
 class MainWindow : public QWidget
 {
@@ -33,6 +44,8 @@ public:
 protected:
     void resizeEvent(QResizeEvent *event) override;
     void changeEvent(QEvent *event) override;
+    bool event(QEvent *event) override;
+    void closeEvent(QCloseEvent *event) override;
 
 private:
     void setupUi();
@@ -46,8 +59,18 @@ private:
     void undoSelectedCompletion();
     void moveDemoWidget();
     void deleteDemoPanel();
+    QModelIndex sourceCurrentIndex() const;
 
     HabitModel *m_model = nullptr;
+    QSortFilterProxyModel *m_proxyModel = nullptr;
+    QTabWidget *m_tabs = nullptr;
+    QLineEdit *m_searchEdit = nullptr;
+    EventFilterPage *m_eventFilterPage = nullptr;
+    DrawingLabPage *m_drawingPage = nullptr;
+    AnimationPage *m_animationPage = nullptr;
+    ParserPage *m_parserPage = nullptr;
+    FileManagerPage *m_fileManagerPage = nullptr;
+    HotkeyFilter *m_hotkeyFilter = nullptr;
     QListView *m_habitView = nullptr;
     QPushButton *m_completeButton = nullptr;
     QPushButton *m_editButton = nullptr;

@@ -1,4 +1,4 @@
-QT += widgets
+QT += widgets concurrent
 CONFIG += c++17
 CONFIG -= app_bundle
 TEMPLATE = app
@@ -11,6 +11,13 @@ SOURCES += \
     src/habitmodel.cpp \
     src/habitdelegate.cpp \
     src/remindercontroller.cpp \
+    src/drawingcanvas.cpp \
+    src/digitfilter.cpp \
+    src/eventfilterpage.cpp \
+    src/animationpage.cpp \
+    src/fileparser.cpp \
+    src/parserpage.cpp \
+    src/filemanagerpage.cpp \
     src/mainwindow.cpp
 
 HEADERS += \
@@ -20,7 +27,14 @@ HEADERS += \
     src/habitdelegate.h \
     src/remindercontroller.h \
     src/mainwindow.h \
-    src/widgets.h
+    src/widgets.h \
+    src/drawingcanvas.h \
+    src/digitfilter.h \
+    src/eventfilterpage.h \
+    src/animationpage.h \
+    src/fileparser.h \
+    src/parserpage.h \
+    src/filemanagerpage.h
 
 win32:CONFIG += console
 else:CONFIG += console

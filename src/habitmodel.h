@@ -6,6 +6,7 @@
 #include <QAbstractListModel>
 #include <QDate>
 #include <QVector>
+#include <QString>
 
 class HabitModel : public QAbstractListModel
 {
@@ -37,15 +38,28 @@ public:
     Habit habitAt(int row) const;
     int rowForId(const QString &id) const;
     void setCurrentDate(const QDate &date);
+    void saveNow() const { save(); }
+    bool saveJson(const QString &path, QString *error = nullptr) const;
+    bool loadJson(const QString &path, QString *error = nullptr);
+    bool exportText(const QString &path, QString *error = nullptr) const;
+    bool importText(const QString &path, QString *error = nullptr);
+    bool exportBinary(const QString &path, QString *error = nullptr) const;
+    bool importBinary(const QString &path, QString *error = nullptr);
+    static QString storageDirectory();
+    static QString defaultJsonPath();
+    QString lastDirectory() const { return m_lastDirectory; }
+    void setLastDirectory(const QString &path) { m_lastDirectory = path; }
 
 private:
     void load();
     void save() const;
     void insertSampleHabits();
     static QString scheduleText(const Habit &habit);
+    void replaceHabits(QVector<Habit> habits);
 
     QVector<Habit> m_habits;
     QDate m_currentDate = QDate::currentDate();
+    QString m_lastDirectory;
 };
 
 #endif // HABITMODEL_H
