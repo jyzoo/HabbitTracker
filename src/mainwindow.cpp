@@ -6,6 +6,7 @@
 #include "statisticswidget.h"
 #include "filemanagerpage.h"
 #include "widgets.h"
+#include "weatherservice.h"
 
 #include <QApplication>
 #include <QCloseEvent>
@@ -61,6 +62,7 @@ void appendActivity(const QString &entry)
 MainWindow::MainWindow(QWidget *parent) : QWidget(parent)
 {
     m_model = new HabitModel(this);
+    m_weatherService = new WeatherService(this);
     setupUi();
     m_reminderController = new ReminderController(this);
     m_clockLabel->setText(QTime::currentTime().toString(QStringLiteral("HH:mm")));
@@ -221,6 +223,27 @@ void MainWindow::setupUi()
     m_clockLabel->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
     header->addWidget(m_clockLabel, 0, Qt::AlignRight | Qt::AlignVCenter);
     dashboardLayout->addLayout(header);
+
+    auto *weatherRow = new QHBoxLayout;
+    m_weatherCity = new QLineEdit(QStringLiteral("Москва"), dashboard);
+    m_weatherCity->setMaximumWidth(180);
+    auto *weatherButton = new QPushButton(QStringLiteral("Погода"), dashboard);
+    m_weatherLabel = new QLabel(QStringLiteral("Погода: нажмите «Погода» для загрузки"), dashboard);
+    m_weatherLabel->setObjectName("eyebrow");
+    weatherRow->addWidget(m_weatherCity); weatherRow->addWidget(weatherButton); weatherRow->addWidget(m_weatherLabel, 1);
+    dashboardLayout->addLayout(weatherRow);
+    connect(weatherButton, &QPushButton::clicked, this, [this] { m_weatherLabel->setText(QStringLiteral("Загрузка погоды…")); m_weatherService->fetch(m_weatherCity->text()); });
+    connect(m_weatherCity, &QLineEdit::returnPressed, weatherButton, &QPushButton::click);
+    connect(m_weatherService, &WeatherService::weatherReady, this,
+            [this](const QString &city, double temp, int humidity, const QString &description, bool cached) {
+        m_weatherLabel->setText(QStringLiteral("%1: %2 °C, влажность %3%, %4%5")
+            .arg(city).arg(temp, 0, 'f', 1).arg(humidity).arg(description)
+            .arg(cached ? QStringLiteral(" · кэш, возможно устарел") : QString()));
+    });
+    connect(m_weatherService, &WeatherService::errorOccurred, this, [this](const QString &error) {
+        m_weatherLabel->setToolTip(error);
+        if (!m_weatherLabel->text().contains(QStringLiteral("кэш"))) m_weatherLabel->setText(error);
+    });
 
     auto *stats = new QHBoxLayout;
     stats->setSpacing(12);

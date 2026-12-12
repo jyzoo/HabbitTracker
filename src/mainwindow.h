@@ -29,6 +29,7 @@ class StatisticsWidget;
 class FileManagerPage;
 class HotkeyFilter;
 class QGraphicsOpacityEffect;
+class WeatherService;
 
 class MainWindow : public QWidget
 {
@@ -84,6 +85,9 @@ private:
     QCheckBox *m_reminderCheck = nullptr;
     QTimeEdit *m_reminderTime = nullptr;
     ReminderController *m_reminderController = nullptr;
+    WeatherService *m_weatherService = nullptr;
+    QLabel *m_weatherLabel = nullptr;
+    QLineEdit *m_weatherCity = nullptr;
     QDate m_currentDate;
     QHBoxLayout *m_demoRowLayout = nullptr;
     QPointer<LogPanel> m_demoPanel;
