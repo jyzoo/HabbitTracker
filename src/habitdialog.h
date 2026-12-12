@@ -22,6 +22,7 @@ public:
     void setHabit(const Habit &habit);
     Habit habit() const;
     void showEvent(QShowEvent *event) override;
+    void done(int result) override;
 
 private:
     QLineEdit *m_name = nullptr;
@@ -30,6 +31,7 @@ private:
     QCheckBox *m_filterToggle = nullptr;
     DigitFilter *m_digitFilter = nullptr;
     QLabel *m_filterStatus = nullptr;
+    bool m_fadingOut = false;
     QCheckBox *m_everyDay = nullptr;
     QList<QCheckBox *> m_days;
 };

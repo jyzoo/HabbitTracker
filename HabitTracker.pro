@@ -11,9 +11,9 @@ SOURCES += \
     src/habitmodel.cpp \
     src/habitdelegate.cpp \
     src/remindercontroller.cpp \
+    src/activityspinner.cpp \
     src/statisticswidget.cpp \
     src/digitfilter.cpp \
-    src/animationpage.cpp \
     src/fileparser.cpp \
     src/parserpage.cpp \
     src/filemanagerpage.cpp \
@@ -25,11 +25,11 @@ HEADERS += \
     src/habitmodel.h \
     src/habitdelegate.h \
     src/remindercontroller.h \
+    src/activityspinner.h \
     src/mainwindow.h \
     src/widgets.h \
     src/statisticswidget.h \
     src/digitfilter.h \
-    src/animationpage.h \
     src/fileparser.h \
     src/parserpage.h \
     src/filemanagerpage.h

@@ -1,6 +1,7 @@
 #include "filemanagerpage.h"
 
 #include "habitmodel.h"
+#include "activityspinner.h"
 
 #include <QAction>
 #include <QDir>
@@ -27,6 +28,8 @@
 #include <QTextStream>
 #include <QTreeView>
 #include <QVBoxLayout>
+#include <QPropertyAnimation>
+#include <QEasingCurve>
 
 FileManagerPage::FileManagerPage(HabitModel *habits, QWidget *parent)
     : QWidget(parent), m_habits(habits)
@@ -34,7 +37,12 @@ FileManagerPage::FileManagerPage(HabitModel *habits, QWidget *parent)
     auto *root = new QVBoxLayout(this);
     auto *intro = new QLabel(QStringLiteral("Файловое дерево, метаданные, контекстные операции и обмен данными привычек в JSON, UTF-8 TSV и бинарном формате."), this);
     intro->setWordWrap(true);
-    root->addWidget(intro);
+    auto *introRow = new QHBoxLayout;
+    introRow->addWidget(intro, 1);
+    m_loading = new ActivitySpinner(this);
+    m_loading->hide();
+    introRow->addWidget(m_loading);
+    root->addLayout(introRow);
 
     auto *top = new QHBoxLayout;
     auto *rootButton = new QPushButton(QStringLiteral("Корень…"), this);
@@ -57,6 +65,18 @@ FileManagerPage::FileManagerPage(HabitModel *habits, QWidget *parent)
     const QString savedDirectory = m_habits->lastDirectory();
     const QString initialRoot = !savedDirectory.isEmpty() && QDir(savedDirectory).exists()
         ? savedDirectory : home;
+    m_loadingAnimation = new QPropertyAnimation(m_loading, "angle", this);
+    m_loadingAnimation->setStartValue(0.0);
+    m_loadingAnimation->setEndValue(360.0);
+    m_loadingAnimation->setDuration(900);
+    m_loadingAnimation->setLoopCount(-1);
+    m_loadingAnimation->setEasingCurve(QEasingCurve::Linear);
+    connect(m_fileModel, &QFileSystemModel::directoryLoaded, this, [this](const QString &) {
+        m_loadingAnimation->stop();
+        m_loading->hide();
+    });
+    m_loading->show();
+    m_loadingAnimation->start();
     m_fileModel->setRootPath(initialRoot);
     m_tree = new QTreeView(splitter);
     m_tree->setModel(m_fileModel);

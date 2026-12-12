@@ -10,6 +10,8 @@ class QLabel;
 class QListWidget;
 class QPlainTextEdit;
 class QTreeView;
+class ActivitySpinner;
+class QPropertyAnimation;
 
 class FileManagerPage : public QWidget
 {
@@ -47,6 +49,8 @@ private:
     QPlainTextEdit *m_meta = nullptr;
     QListWidget *m_habitList = nullptr;
     QLabel *m_status = nullptr;
+    ActivitySpinner *m_loading = nullptr;
+    QPropertyAnimation *m_loadingAnimation = nullptr;
     QString m_watchedDirectory;
 };
 

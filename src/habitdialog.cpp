@@ -8,6 +8,9 @@
 #include <QLineEdit>
 #include <QLabel>
 #include <QShowEvent>
+#include <QPropertyAnimation>
+#include <QTimer>
+#include <QEasingCurve>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QPlainTextEdit>
@@ -93,6 +96,29 @@ void HabitDialog::setHabit(const Habit &habit)
 void HabitDialog::showEvent(QShowEvent *event)
 {
     QDialog::showEvent(event);
+    m_fadingOut = false;
+    setWindowOpacity(0.0);
+    auto *fade = new QPropertyAnimation(this, "windowOpacity", this);
+    fade->setDuration(170);
+    fade->setStartValue(0.0);
+    fade->setEndValue(1.0);
+    fade->setEasingCurve(QEasingCurve::OutCubic);
+    fade->start(QAbstractAnimation::DeleteWhenStopped);
+}
+
+void HabitDialog::done(int result)
+{
+    if (m_fadingOut) return;
+    m_fadingOut = true;
+    auto *fade = new QPropertyAnimation(this, "windowOpacity", this);
+    fade->setDuration(130);
+    fade->setStartValue(windowOpacity());
+    fade->setEndValue(0.0);
+    fade->setEasingCurve(QEasingCurve::InCubic);
+    connect(fade, &QPropertyAnimation::finished, this, [this, result] {
+        QDialog::done(result);
+    });
+    fade->start(QAbstractAnimation::DeleteWhenStopped);
 }
 
 Habit HabitDialog::habit() const

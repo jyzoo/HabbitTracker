@@ -4,7 +4,6 @@
 #include "habitdialog.h"
 #include "digitfilter.h"
 #include "statisticswidget.h"
-#include "animationpage.h"
 #include "parserpage.h"
 #include "filemanagerpage.h"
 #include "widgets.h"
@@ -20,6 +19,12 @@
 #include <QListView>
 #include <QMessageBox>
 #include <QProgressBar>
+#include <QPropertyAnimation>
+#include <QParallelAnimationGroup>
+#include <QSequentialAnimationGroup>
+#include <QPauseAnimation>
+#include <QGraphicsOpacityEffect>
+#include <QEasingCurve>
 #include <QShortcut>
 #include <QSortFilterProxyModel>
 #include <QTabWidget>
@@ -248,6 +253,8 @@ void MainWindow::setupUi()
     reminderRow->addWidget(m_reminderTime);
     reminderRow->addStretch();
     reminderRow->addWidget(m_reminderStatus);
+    m_noticeOpacity = new QGraphicsOpacityEffect(m_reminderStatus);
+    m_reminderStatus->setGraphicsEffect(m_noticeOpacity);
     dashboardLayout->addLayout(reminderRow);
     connect(m_reminderCheck, &QCheckBox::toggled, this, [this](bool enabled) {
         m_reminderTime->setEnabled(enabled);
@@ -292,6 +299,8 @@ void MainWindow::setupUi()
     auto *actions = new QHBoxLayout;
     m_completeButton = new QPushButton(this);
     m_completeButton->setObjectName("completeButton");
+    m_completeOpacity = new QGraphicsOpacityEffect(m_completeButton);
+    m_completeButton->setGraphicsEffect(m_completeOpacity);
     m_editButton = new QPushButton(QStringLiteral("Изменить привычку"), this);
     m_editButton->setObjectName("quietButton");
     m_removeButton = new QPushButton(QStringLiteral("Удалить"), this);
@@ -327,14 +336,12 @@ void MainWindow::setupUi()
     dashboardLayout->addLayout(m_demoRowLayout);
 
     m_statistics = new StatisticsWidget(m_model, m_tabs);
-    m_animationPage = new AnimationPage(m_tabs);
     m_parserPage = new ParserPage(m_tabs);
     m_fileManagerPage = new FileManagerPage(m_model, m_tabs);
     m_tabs->addTab(dashboard, QStringLiteral("Привычки"));
     m_tabs->addTab(m_statistics, QStringLiteral("Статистика"));
-    m_tabs->addTab(m_animationPage, QStringLiteral("Интерфейс"));
     m_tabs->addTab(m_parserPage, QStringLiteral("Файловый поток (ЛР9)"));
-    m_tabs->addTab(m_fileManagerPage, QStringLiteral("Файлы (ЛР10)"));
+    m_tabs->addTab(m_fileManagerPage, QStringLiteral("Данные"));
     m_tabs->setCurrentIndex(0);
 
     m_hotkeyFilter = new HotkeyFilter(this);
@@ -378,7 +385,7 @@ void MainWindow::refreshSummary()
     m_countValue->setText(QString::number(total));
     m_doneValue->setText(QStringLiteral("%1 / %2").arg(done).arg(scheduled));
     m_goalValue->setText(QStringLiteral("%1%").arg(percent));
-    m_goalProgress->setValue(percent);
+    animateProgress(percent);
 }
 
 void MainWindow::addHabit()
@@ -455,8 +462,10 @@ void MainWindow::connectCompletionAction(bool completed)
 void MainWindow::markSelectedCompleted()
 {
     const QModelIndex current = sourceCurrentIndex();
-    if (current.isValid())
+    if (current.isValid()) {
         m_model->setData(current, true, HabitModel::CompletedRole);
+        showCompletionNotice();
+    }
 }
 
 void MainWindow::undoSelectedCompletion()
@@ -464,6 +473,42 @@ void MainWindow::undoSelectedCompletion()
     const QModelIndex current = sourceCurrentIndex();
     if (current.isValid())
         m_model->setData(current, false, HabitModel::CompletedRole);
+}
+
+void MainWindow::animateProgress(int target)
+{
+    auto *animation = new QPropertyAnimation(m_goalProgress, "value", this);
+    animation->setDuration(260);
+    animation->setStartValue(m_goalProgress->value());
+    animation->setEndValue(target);
+    animation->setEasingCurve(QEasingCurve::OutCubic);
+    animation->start(QAbstractAnimation::DeleteWhenStopped);
+}
+
+void MainWindow::showCompletionNotice()
+{
+    m_reminderStatus->setText(QStringLiteral("Привычка отмечена — прогресс обновлён"));
+    auto *fade = new QPropertyAnimation(m_noticeOpacity, "opacity");
+    fade->setDuration(180);
+    fade->setStartValue(0.25);
+    fade->setEndValue(1.0);
+    auto *pulse = new QPropertyAnimation(m_completeOpacity, "opacity");
+    pulse->setDuration(180);
+    pulse->setStartValue(0.55);
+    pulse->setEndValue(1.0);
+    auto *together = new QParallelAnimationGroup;
+    together->addAnimation(fade);
+    together->addAnimation(pulse);
+    auto *pause = new QPauseAnimation(900);
+    auto *hide = new QPropertyAnimation(m_noticeOpacity, "opacity");
+    hide->setDuration(320);
+    hide->setStartValue(1.0);
+    hide->setEndValue(0.45);
+    auto *sequence = new QSequentialAnimationGroup(this);
+    sequence->addAnimation(together);
+    sequence->addAnimation(pause);
+    sequence->addAnimation(hide);
+    sequence->start(QAbstractAnimation::DeleteWhenStopped);
 }
 
 QModelIndex MainWindow::sourceCurrentIndex() const

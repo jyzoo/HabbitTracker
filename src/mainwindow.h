@@ -26,10 +26,10 @@ class QTabWidget;
 class QLineEdit;
 class QSortFilterProxyModel;
 class StatisticsWidget;
-class AnimationPage;
 class ParserPage;
 class FileManagerPage;
 class HotkeyFilter;
+class QGraphicsOpacityEffect;
 
 class MainWindow : public QWidget
 {
@@ -57,6 +57,8 @@ private:
     void undoSelectedCompletion();
     void moveDemoWidget();
     void deleteDemoPanel();
+    void animateProgress(int target);
+    void showCompletionNotice();
     QModelIndex sourceCurrentIndex() const;
 
     HabitModel *m_model = nullptr;
@@ -64,7 +66,6 @@ private:
     QTabWidget *m_tabs = nullptr;
     QLineEdit *m_searchEdit = nullptr;
     StatisticsWidget *m_statistics = nullptr;
-    AnimationPage *m_animationPage = nullptr;
     ParserPage *m_parserPage = nullptr;
     FileManagerPage *m_fileManagerPage = nullptr;
     HotkeyFilter *m_hotkeyFilter = nullptr;
@@ -80,6 +81,8 @@ private:
     QLabel *m_goalValue = nullptr;
     QLabel *m_reminderStatus = nullptr;
     QProgressBar *m_goalProgress = nullptr;
+    QGraphicsOpacityEffect *m_noticeOpacity = nullptr;
+    QGraphicsOpacityEffect *m_completeOpacity = nullptr;
     QCheckBox *m_reminderCheck = nullptr;
     QTimeEdit *m_reminderTime = nullptr;
     ReminderController *m_reminderController = nullptr;
