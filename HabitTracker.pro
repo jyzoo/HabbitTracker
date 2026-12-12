@@ -17,7 +17,8 @@ SOURCES += \
     src/fileparser.cpp \
     src/activityanalysiswidget.cpp \
     src/filemanagerpage.cpp \
-    src/mainwindow.cpp
+    src/mainwindow.cpp \
+    src/udpsyncmanager.cpp
 
 HEADERS += \
     src/habit.h \
@@ -32,6 +33,7 @@ HEADERS += \
     src/digitfilter.h \
     src/fileparser.h \
     src/activityanalysiswidget.h \
-    src/filemanagerpage.h
+    src/filemanagerpage.h \
+    src/udpsyncmanager.h
 
 CONFIG += console

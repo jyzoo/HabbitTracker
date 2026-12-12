@@ -3,6 +3,7 @@
 #include "activityspinner.h"
 #include "habitmodel.h"
 #include "activityanalysiswidget.h"
+#include "udpsyncmanager.h"
 
 #include <QAction>
 #include <QDateTime>
@@ -65,6 +66,34 @@ FileManagerPage::FileManagerPage(HabitModel *habits, QWidget *parent)
     button(QStringLiteral("Импорт BIN…"), [this] { importBinary(); });
     button(QStringLiteral("Экспорт BIN…"), [this] { exportBinary(); });
     filesLayout->addLayout(actions);
+    auto *networkRow = new QHBoxLayout;
+    auto *discoverButton = new QPushButton(QStringLiteral("Найти устройства в локальной сети"), filesPage);
+    auto *udpStatus = new QLabel(QStringLiteral("UDP ещё не запускался"), filesPage);
+    udpStatus->setWordWrap(true);
+    networkRow->addWidget(discoverButton); networkRow->addWidget(udpStatus, 1);
+    filesLayout->addLayout(networkRow);
+    m_udpMessages = new QListWidget(filesPage);
+    m_udpMessages->setMaximumHeight(80);
+    filesLayout->addWidget(m_udpMessages);
+    auto *chatRow = new QHBoxLayout;
+    auto *chatInput = new QLineEdit(filesPage);
+    chatInput->setPlaceholderText(QStringLiteral("Сообщение для найденных устройств (до 500 символов)"));
+    auto *sendButton = new QPushButton(QStringLiteral("Отправить"), filesPage);
+    chatRow->addWidget(chatInput, 1); chatRow->addWidget(sendButton);
+    filesLayout->addLayout(chatRow);
+    m_udp = new UdpSyncManager(this);
+    connect(discoverButton, &QPushButton::clicked, m_udp, &UdpSyncManager::discover);
+    connect(m_udp, &UdpSyncManager::statusChanged, udpStatus, &QLabel::setText);
+    connect(m_udp, &UdpSyncManager::peerFound, this, [this](const QString &address) {
+        m_udpMessages->addItem(QStringLiteral("Найдено устройство: %1").arg(address));
+    });
+    connect(m_udp, &UdpSyncManager::chatReceived, this, [this](const QString &address, const QString &message) {
+        m_udpMessages->addItem(QStringLiteral("%1: %2").arg(address, message));
+    });
+    connect(sendButton, &QPushButton::clicked, this, [this, chatInput, udpStatus] {
+        if (m_udp->sendChat(chatInput->text())) { m_udpMessages->addItem(QStringLiteral("Вы: %1").arg(chatInput->text().trimmed())); chatInput->clear(); }
+        else udpStatus->setText(QStringLiteral("Не отправлено: сначала найдите устройство или проверьте текст."));
+    });
 
     m_status = new QLabel(QStringLiteral("Каталог данных: %1").arg(HabitModel::storageDirectory()), filesPage);
     m_status->setWordWrap(true);

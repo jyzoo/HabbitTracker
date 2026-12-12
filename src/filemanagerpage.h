@@ -17,6 +17,7 @@ class QTreeView;
 class ActivityAnalysisWidget;
 class QSqlTableModel;
 class QTableView;
+class UdpSyncManager;
 
 class FileManagerPage : public QWidget
 {
@@ -60,6 +61,8 @@ private:
     ActivityAnalysisWidget *m_analysis = nullptr;
     QSqlTableModel *m_sqlModel = nullptr;
     QTableView *m_sqlView = nullptr;
+    UdpSyncManager *m_udp = nullptr;
+    QListWidget *m_udpMessages = nullptr;
 };
 
 #endif
