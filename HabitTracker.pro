@@ -11,7 +11,7 @@ SOURCES += \
     src/habitmodel.cpp \
     src/habitdelegate.cpp \
     src/remindercontroller.cpp \
-    src/drawingcanvas.cpp \
+    src/statisticswidget.cpp \
     src/digitfilter.cpp \
     src/eventfilterpage.cpp \
     src/animationpage.cpp \
@@ -28,7 +28,7 @@ HEADERS += \
     src/remindercontroller.h \
     src/mainwindow.h \
     src/widgets.h \
-    src/drawingcanvas.h \
+    src/statisticswidget.h \
     src/digitfilter.h \
     src/eventfilterpage.h \
     src/animationpage.h \

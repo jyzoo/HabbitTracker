@@ -4,7 +4,7 @@
 #include "habitdialog.h"
 #include "digitfilter.h"
 #include "eventfilterpage.h"
-#include "drawingcanvas.h"
+#include "statisticswidget.h"
 #include "animationpage.h"
 #include "parserpage.h"
 #include "filemanagerpage.h"
@@ -342,12 +342,12 @@ void MainWindow::setupUi()
     dashboardLayout->addLayout(m_demoRowLayout);
 
     m_eventFilterPage = new EventFilterPage(m_tabs);
-    m_drawingPage = new DrawingLabPage(m_tabs);
+    m_statistics = new StatisticsWidget(m_model, m_tabs);
     m_animationPage = new AnimationPage(m_tabs);
     m_parserPage = new ParserPage(m_tabs);
     m_fileManagerPage = new FileManagerPage(m_model, m_tabs);
     m_tabs->addTab(dashboard, QStringLiteral("Привычки"));
-    m_tabs->addTab(m_drawingPage, QStringLiteral("Холст (ЛР6)"));
+    m_tabs->addTab(m_statistics, QStringLiteral("Статистика"));
     m_tabs->addTab(m_eventFilterPage, QStringLiteral("События (ЛР7)"));
     m_tabs->addTab(m_animationPage, QStringLiteral("Анимация (ЛР8)"));
     m_tabs->addTab(m_parserPage, QStringLiteral("Файловый поток (ЛР9)"));

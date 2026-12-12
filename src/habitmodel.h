@@ -36,6 +36,8 @@ public:
     void insertHabit(const Habit &habit);
     bool updateHabit(int row, const Habit &habit);
     Habit habitAt(int row) const;
+    const QVector<Habit> &habits() const { return m_habits; }
+    QDate currentDate() const { return m_currentDate; }
     int rowForId(const QString &id) const;
     void setCurrentDate(const QDate &date);
     void saveNow() const { save(); }

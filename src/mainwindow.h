@@ -26,7 +26,7 @@ class QTabWidget;
 class QLineEdit;
 class QSortFilterProxyModel;
 class EventFilterPage;
-class DrawingLabPage;
+class StatisticsWidget;
 class AnimationPage;
 class ParserPage;
 class FileManagerPage;
@@ -66,7 +66,7 @@ private:
     QTabWidget *m_tabs = nullptr;
     QLineEdit *m_searchEdit = nullptr;
     EventFilterPage *m_eventFilterPage = nullptr;
-    DrawingLabPage *m_drawingPage = nullptr;
+    StatisticsWidget *m_statistics = nullptr;
     AnimationPage *m_animationPage = nullptr;
     ParserPage *m_parserPage = nullptr;
     FileManagerPage *m_fileManagerPage = nullptr;
