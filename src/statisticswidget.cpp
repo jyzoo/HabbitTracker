@@ -7,13 +7,21 @@
 #include <QPainter>
 #include <QLocale>
 #include <QVBoxLayout>
+#include <QSizePolicy>
 
 StatisticsWidget::StatisticsWidget(HabitModel *model, QWidget *parent)
     : QWidget(parent), m_model(model), m_selectedDate(QDate::currentDate())
 {
-    setMinimumSize(640, 430);
+    setMinimumSize(640, 470);
     auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(12, 8, 12, 10);
+    layout->addStretch(1);
     m_selectionLabel = new QLabel(QStringLiteral("Нажмите на столбец, чтобы посмотреть день"), this);
+    m_selectionLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    m_selectionLabel->setFixedHeight(28);
+    m_selectionLabel->setContentsMargins(8, 2, 8, 2);
+    m_selectionLabel->setStyleSheet(QStringLiteral(
+        "QLabel { background:#ffffff; color:#35445a; border:1px solid #e1e6ef; border-radius:7px; }"));
     layout->addWidget(m_selectionLabel);
     connect(m_model, &QAbstractItemModel::dataChanged, this, qOverload<>(&StatisticsWidget::update));
     connect(m_model, &QAbstractItemModel::rowsInserted, this, qOverload<>(&StatisticsWidget::update));
@@ -21,7 +29,7 @@ StatisticsWidget::StatisticsWidget(HabitModel *model, QWidget *parent)
     connect(m_model, &QAbstractItemModel::modelReset, this, qOverload<>(&StatisticsWidget::update));
 }
 
-QSize StatisticsWidget::minimumSizeHint() const { return QSize(640, 430); }
+QSize StatisticsWidget::minimumSizeHint() const { return QSize(640, 470); }
 
 QRect StatisticsWidget::chartRect() const { return QRect(58, 58, width() - 82, 176); }
 
