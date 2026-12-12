@@ -1,4 +1,4 @@
-QT += widgets
+QT += widgets sql network xml
 CONFIG += c++17
 CONFIG -= app_bundle
 TEMPLATE = app

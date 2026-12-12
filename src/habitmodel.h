@@ -7,6 +7,7 @@
 #include <QDate>
 #include <QVector>
 #include <QString>
+#include <QSqlDatabase>
 
 class HabitModel : public QAbstractListModel
 {
@@ -26,6 +27,7 @@ public:
     };
 
     explicit HabitModel(QObject *parent = nullptr);
+    ~HabitModel() override;
     int rowCount(const QModelIndex &parent = QModelIndex()) const override;
     QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
     bool setData(const QModelIndex &index, const QVariant &value,
@@ -50,6 +52,8 @@ public:
     bool importBinary(const QString &path, QString *error = nullptr);
     static QString storageDirectory();
     static QString defaultJsonPath();
+    QSqlDatabase database() const { return m_database; }
+    bool refreshFromDatabase();
 
 private:
     void load();
@@ -57,9 +61,14 @@ private:
     void insertSampleHabits();
     static QString scheduleText(const Habit &habit);
     void replaceHabits(QVector<Habit> habits);
+    bool openDatabase();
+    bool loadDatabase();
+    bool saveDatabase() const;
 
     QVector<Habit> m_habits;
     QDate m_currentDate = QDate::currentDate();
+    QSqlDatabase m_database;
+    QString m_connectionName;
 };
 
 #endif // HABITMODEL_H

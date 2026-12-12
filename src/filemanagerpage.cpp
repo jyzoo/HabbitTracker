@@ -30,6 +30,9 @@
 #include <QTreeView>
 #include <QVBoxLayout>
 #include <QEasingCurve>
+#include <QSqlTableModel>
+#include <QSqlError>
+#include <QTableView>
 
 FileManagerPage::FileManagerPage(HabitModel *habits, QWidget *parent)
     : QWidget(parent), m_habits(habits)
@@ -117,6 +120,36 @@ FileManagerPage::FileManagerPage(HabitModel *habits, QWidget *parent)
     splitter->setStretchFactor(1, 1);
     filesLayout->addWidget(splitter, 1);
     m_sections->addTab(filesPage, QStringLiteral("Файлы и копии"));
+    auto *databasePage = new QWidget(m_sections);
+    auto *databaseLayout = new QVBoxLayout(databasePage);
+    auto *databaseSearch = new QLineEdit(databasePage);
+    databaseSearch->setPlaceholderText(QStringLiteral("Поиск по названию или описанию…"));
+    databaseLayout->addWidget(databaseSearch);
+    m_sqlModel = new QSqlTableModel(this, m_habits->database());
+    m_sqlModel->setTable(QStringLiteral("habits"));
+    m_sqlModel->setEditStrategy(QSqlTableModel::OnManualSubmit);
+    m_sqlModel->setSort(1, Qt::AscendingOrder);
+    m_sqlModel->select();
+    m_sqlView = new QTableView(databasePage);
+    m_sqlView->setModel(m_sqlModel);
+    m_sqlView->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_sqlView->setAlternatingRowColors(true);
+    m_sqlView->hideColumn(0);
+    m_sqlView->horizontalHeader()->setStretchLastSection(true);
+    databaseLayout->addWidget(m_sqlView, 1);
+    auto *sqlActions = new QHBoxLayout;
+    auto *saveSql = new QPushButton(QStringLiteral("Сохранить правки"), databasePage);
+    auto *revertSql = new QPushButton(QStringLiteral("Отменить правки"), databasePage);
+    sqlActions->addWidget(saveSql); sqlActions->addWidget(revertSql); sqlActions->addStretch();
+    databaseLayout->addLayout(sqlActions);
+    connect(databaseSearch, &QLineEdit::textChanged, this, &FileManagerPage::filterDatabase);
+    connect(saveSql, &QPushButton::clicked, this, [this] {
+        if (!m_sqlModel->submitAll()) reportError(m_sqlModel->lastError().text());
+        else if (!m_habits->refreshFromDatabase()) reportError(QStringLiteral("Таблица обновлена, но список привычек не удалось перечитать."));
+        else setStatus(QStringLiteral("Изменения таблицы habits сохранены."));
+    });
+    connect(revertSql, &QPushButton::clicked, m_sqlModel, &QSqlTableModel::revertAll);
+    m_sections->addTab(databasePage, QStringLiteral("Таблица SQLite"));
     m_analysis = new ActivityAnalysisWidget(m_sections);
     m_sections->addTab(m_analysis, QStringLiteral("Анализ журнала"));
 
@@ -142,6 +175,13 @@ FileManagerPage::FileManagerPage(HabitModel *habits, QWidget *parent)
     restoreWatch();
     refreshHabits();
     refreshMeta();
+}
+
+void FileManagerPage::filterDatabase(const QString &text)
+{
+    const QString escaped = text.trimmed().toHtmlEscaped().replace(QLatin1Char('\''), QStringLiteral("''"));
+    m_sqlModel->setFilter(escaped.isEmpty() ? QString() : QStringLiteral("name LIKE '%%1%' OR description LIKE '%%1%'").arg(escaped));
+    m_sqlModel->select();
 }
 
 void FileManagerPage::shutdown() { if (m_analysis) m_analysis->shutdown(); }
@@ -196,6 +236,8 @@ void FileManagerPage::restoreWatch()
     for (const QString &path : dirs) if (QDir(path).exists()) m_watcher->addPath(path);
     const QString json = HabitModel::defaultJsonPath();
     if (QFileInfo::exists(json)) m_watcher->addPath(json);
+    const QString database = QDir(storage).filePath(QStringLiteral("habits.sqlite"));
+    if (QFileInfo::exists(database)) m_watcher->addPath(database);
     const QString activity = QDir(storage).filePath(QStringLiteral("activity.log"));
     if (QFileInfo::exists(activity)) m_watcher->addPath(activity);
 }
@@ -227,13 +269,12 @@ void FileManagerPage::showContextMenu(const QPoint &position)
 
 void FileManagerPage::createBackup()
 {
-    const QString source = HabitModel::defaultJsonPath();
-    if (!QFileInfo::exists(source)) { reportError(QStringLiteral("Файл данных ещё не создан.")); return; }
     const QString backups = QDir(HabitModel::storageDirectory()).filePath(QStringLiteral("backups"));
     if (!QDir().mkpath(backups)) { reportError(QStringLiteral("Не удалось создать каталог резервных копий.")); return; }
     const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss-zzz"));
     const QString destination = QDir(backups).filePath(QStringLiteral("habits-%1.json").arg(stamp));
-    if (!QFile::copy(source, destination)) { reportError(QStringLiteral("Не удалось скопировать habits.json. Проверьте права доступа.")); return; }
+    QString error;
+    if (!m_habits->saveJson(destination, &error)) { reportError(error); return; }
     setStatus(QStringLiteral("Резервная копия создана: %1").arg(QFileInfo(destination).fileName()));
     restoreWatch();
 }

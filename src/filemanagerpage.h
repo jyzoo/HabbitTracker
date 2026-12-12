@@ -15,6 +15,8 @@ class QPropertyAnimation;
 class QTabWidget;
 class QTreeView;
 class ActivityAnalysisWidget;
+class QSqlTableModel;
+class QTableView;
 
 class FileManagerPage : public QWidget
 {
@@ -42,6 +44,7 @@ private:
     void importBinary();
     void reportError(const QString &message);
     void setStatus(const QString &message);
+    void filterDatabase(const QString &text);
 
     HabitModel *m_habits = nullptr;
     QFileSystemModel *m_fileModel = nullptr;
@@ -55,6 +58,8 @@ private:
     QPropertyAnimation *m_loadingAnimation = nullptr;
     QTabWidget *m_sections = nullptr;
     ActivityAnalysisWidget *m_analysis = nullptr;
+    QSqlTableModel *m_sqlModel = nullptr;
+    QTableView *m_sqlView = nullptr;
 };
 
 #endif

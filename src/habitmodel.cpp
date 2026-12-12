@@ -11,6 +11,9 @@
 #include <QJsonParseError>
 #include <QSaveFile>
 #include <QSettings>
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QSqlRecord>
 #include <QStandardPaths>
 #include <QTextStream>
 #include <QUuid>
@@ -117,6 +120,15 @@ HabitModel::HabitModel(QObject *parent) : QAbstractListModel(parent)
 {
     load();
     qDebug() << "[MODEL] загружено привычек:" << m_habits.size();
+}
+
+HabitModel::~HabitModel()
+{
+    if (m_database.isValid()) {
+        m_database.close();
+        m_database = QSqlDatabase();
+        QSqlDatabase::removeDatabase(m_connectionName);
+    }
 }
 
 int HabitModel::rowCount(const QModelIndex &parent) const
@@ -283,11 +295,22 @@ QString HabitModel::scheduleText(const Habit &habit)
 void HabitModel::load()
 {
     QDir().mkpath(storageDirectory());
+    if (!openDatabase() || !loadDatabase()) {
+        qCritical() << "[SQL] не удалось открыть базу данных привычек";
+        return;
+    }
+    if (!m_habits.isEmpty())
+        return;
+
+    // Перенос существующего JSON выполняется только после создания схемы SQLite.
     if (QFileInfo::exists(defaultJsonPath())) {
         QString error;
-        if (!loadJson(defaultJsonPath(), &error))
+        if (!loadJson(defaultJsonPath(), &error)) {
             qWarning() << "[PROJECT] не удалось загрузить JSON:" << error;
-        return;
+        } else {
+            saveDatabase();
+            return;
+        }
     }
 
     // Однократный перенос старых записей из QSettings в JSON.
@@ -330,9 +353,90 @@ void HabitModel::load()
 
 void HabitModel::save() const
 {
-    QString error;
-    if (!saveJson(defaultJsonPath(), &error))
-        qWarning() << "[PROJECT] ошибка автосохранения:" << error;
+    if (!saveDatabase())
+        qWarning() << "[SQL] ошибка сохранения привычек:" << m_database.lastError().text();
+}
+
+bool HabitModel::openDatabase()
+{
+    const QString path = QDir(storageDirectory()).filePath(QStringLiteral("habits.sqlite"));
+    m_connectionName = QStringLiteral("HabitTracker-%1").arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
+    m_database = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), m_connectionName);
+    m_database.setDatabaseName(path);
+    if (!m_database.open()) {
+        qCritical() << "[SQL]" << path << m_database.lastError().text();
+        return false;
+    }
+    QSqlQuery query(m_database);
+    const QStringList schema = {
+        QStringLiteral("CREATE TABLE IF NOT EXISTS categories (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, color TEXT NOT NULL DEFAULT '#718096')"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS habits (id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT, category TEXT NOT NULL DEFAULT '', target_value INTEGER NOT NULL DEFAULT 1, target_unit TEXT NOT NULL DEFAULT 'раз', created_at TEXT NOT NULL, is_active INTEGER NOT NULL DEFAULT 1, every_day INTEGER NOT NULL DEFAULT 1, active_days TEXT NOT NULL DEFAULT '')"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS habit_records (id INTEGER PRIMARY KEY AUTOINCREMENT, habit_id TEXT NOT NULL REFERENCES habits(id) ON DELETE CASCADE, completion_date TEXT NOT NULL, completed INTEGER NOT NULL DEFAULT 1, value REAL NOT NULL DEFAULT 1, note TEXT, UNIQUE(habit_id, completion_date))")
+    };
+    if (!query.exec(QStringLiteral("PRAGMA foreign_keys = ON"))) return false;
+    for (const QString &statement : schema) {
+        if (!query.exec(statement)) {
+            qCritical() << "[SQL] ошибка схемы:" << query.lastError().text();
+            return false;
+        }
+    }
+    qInfo() << "[SQL] база готова:" << path;
+    return true;
+}
+
+bool HabitModel::loadDatabase()
+{
+    QSqlQuery query(m_database);
+    if (!query.exec(QStringLiteral("SELECT id,name,description,target_value,created_at,every_day,active_days FROM habits WHERE is_active=1 ORDER BY rowid"))) {
+        qCritical() << "[SQL] чтение привычек:" << query.lastError().text(); return false;
+    }
+    QVector<Habit> loaded;
+    while (query.next()) {
+        Habit h; h.id=query.value(0).toString(); h.name=query.value(1).toString();
+        h.description=query.value(2).toString(); h.dailyTarget=query.value(3).toInt();
+        h.createdOn=QDate::fromString(query.value(4).toString(),Qt::ISODate);
+        h.everyDay=query.value(5).toBool();
+        for (const QString &day : query.value(6).toString().split(QLatin1Char(','), Qt::SkipEmptyParts)) h.activeDays.append(day.toInt());
+        QSqlQuery records(m_database); records.prepare(QStringLiteral("SELECT completion_date FROM habit_records WHERE habit_id=? AND completed=1")); records.addBindValue(h.id);
+        if (!records.exec()) { qCritical() << "[SQL] чтение записей:" << records.lastError().text(); return false; }
+        while (records.next()) h.completedDates.append(records.value(0).toString());
+        loaded.append(h);
+    }
+    m_habits = loaded;
+    return true;
+}
+
+bool HabitModel::refreshFromDatabase()
+{
+    beginResetModel();
+    const bool ok = loadDatabase();
+    endResetModel();
+    return ok;
+}
+
+bool HabitModel::saveDatabase() const
+{
+    if (!m_database.isOpen()) return false;
+    QSqlDatabase db = m_database;
+    if (!db.transaction()) { qCritical() << "[SQL] transaction:" << db.lastError().text(); return false; }
+    QSqlQuery query(db);
+    const QStringList deletes{QStringLiteral("DELETE FROM habit_records"), QStringLiteral("DELETE FROM habits")};
+    for (const QString &sql : deletes) if (!query.exec(sql)) { db.rollback(); qCritical() << query.lastError().text(); return false; }
+    for (const Habit &h : m_habits) {
+        query.prepare(QStringLiteral("INSERT INTO habits(id,name,description,target_value,created_at,is_active,every_day,active_days) VALUES(?,?,?,?,?,1,?,?)"));
+        query.addBindValue(h.id); query.addBindValue(h.name); query.addBindValue(h.description); query.addBindValue(h.dailyTarget);
+        query.addBindValue(h.createdOn.toString(Qt::ISODate)); query.addBindValue(h.everyDay);
+        QStringList days; for (int day : h.activeDays) days.append(QString::number(day));
+        query.addBindValue(days.join(QLatin1Char(',')));
+        if (!query.exec()) { db.rollback(); qCritical() << "[SQL] insert habit:" << query.lastError().text(); return false; }
+        for (const QString &date : h.completedDates) {
+            query.prepare(QStringLiteral("INSERT INTO habit_records(habit_id,completion_date,completed,value) VALUES(?,?,1,1)"));
+            query.addBindValue(h.id); query.addBindValue(date);
+            if (!query.exec()) { db.rollback(); qCritical() << "[SQL] insert record:" << query.lastError().text(); return false; }
+        }
+    }
+    if (!db.commit()) { qCritical() << "[SQL] commit:" << db.lastError().text(); db.rollback(); return false; }
+    return true;
 }
 
 QString HabitModel::storageDirectory()
