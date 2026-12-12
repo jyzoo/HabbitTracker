@@ -21,7 +21,8 @@ public:
         ScheduleRole,
         EveryDayRole,
         ActiveDaysRole,
-        ScheduledRole
+        ScheduledRole,
+        DailyTargetRole
     };
 
     explicit HabitModel(QObject *parent = nullptr);

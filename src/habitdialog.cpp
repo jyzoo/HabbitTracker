@@ -1,8 +1,13 @@
 #include "habitdialog.h"
 #include "widgets.h"
+#include "digitfilter.h"
 
 #include <QCheckBox>
 #include <QDialogButtonBox>
+#include <QSpinBox>
+#include <QLineEdit>
+#include <QLabel>
+#include <QShowEvent>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QPlainTextEdit>
@@ -23,6 +28,27 @@ HabitDialog::HabitDialog(QWidget *parent) : QDialog(parent)
     m_description->setMaximumHeight(90);
     form->addRow(QStringLiteral("Название"), m_name);
     form->addRow(QStringLiteral("Описание"), m_description);
+
+    m_dailyTarget = new QSpinBox(this);
+    m_dailyTarget->setRange(1, 100000);
+    m_dailyTarget->setSuffix(QStringLiteral(" раз в день"));
+    form->addRow(QStringLiteral("Дневная цель"), m_dailyTarget);
+    m_filterToggle = new QCheckBox(QStringLiteral("Проверять ввод цели через фильтр событий"), this);
+    m_filterToggle->setChecked(true);
+    form->addRow(QString(), m_filterToggle);
+    m_digitFilter = new DigitFilter(this);
+    auto *targetEdit = m_dailyTarget->findChild<QLineEdit *>();
+    targetEdit->installEventFilter(m_digitFilter);
+    m_filterStatus = new QLabel(QStringLiteral("Цель задаётся числом от 1 до 100 000"), this);
+    m_filterStatus->setStyleSheet("color:#748198; font-size:11px;");
+    form->addRow(QString(), m_filterStatus);
+    connect(m_digitFilter, &DigitFilter::inputBlocked, this, [this](const QString &reason) {
+        m_filterStatus->setText(QStringLiteral("Символ отклонён: %1").arg(reason));
+    });
+    connect(m_filterToggle, &QCheckBox::toggled, this, [this, targetEdit](bool enabled) {
+        if (enabled) targetEdit->installEventFilter(m_digitFilter);
+        else targetEdit->removeEventFilter(m_digitFilter);
+    });
 
     m_everyDay = new QCheckBox(QStringLiteral("Каждый день"), this);
     m_everyDay->setChecked(true);
@@ -58,9 +84,15 @@ void HabitDialog::setHabit(const Habit &habit)
 {
     m_name->setText(habit.name);
     m_description->setPlainText(habit.description);
+    m_dailyTarget->setValue(qBound(1, habit.dailyTarget, 100000));
     m_everyDay->setChecked(habit.everyDay);
     for (int i = 0; i < m_days.size(); ++i)
         m_days.at(i)->setChecked(habit.activeDays.contains(i + 1));
+}
+
+void HabitDialog::showEvent(QShowEvent *event)
+{
+    QDialog::showEvent(event);
 }
 
 Habit HabitDialog::habit() const
@@ -68,6 +100,7 @@ Habit HabitDialog::habit() const
     Habit result;
     result.name = m_name->text().trimmed();
     result.description = m_description->toPlainText().trimmed();
+    result.dailyTarget = m_dailyTarget->value();
     result.everyDay = m_everyDay->isChecked();
     for (int i = 0; i < m_days.size(); ++i) {
         if (m_days.at(i)->isChecked())

@@ -9,6 +9,9 @@
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QMouseEvent>
+#include <QMenu>
+#include <QCursor>
+#include <QAction>
 #include <QRegularExpression>
 
 bool HotkeyFilter::eventFilter(QObject *, QEvent *event)
@@ -37,11 +40,29 @@ bool DigitFilter::eventFilter(QObject *watched, QEvent *event)
         emit mouseObserved(details);
         return false;
     }
-    if (event->type() == QEvent::ContextMenu || event->type() == QEvent::DragEnter
-        || event->type() == QEvent::Drop) {
-        const QString reason = event->type() == QEvent::ContextMenu
-            ? QStringLiteral("контекстное меню") : QStringLiteral("drag & drop");
-        emit inputBlocked(reason);
+    if (event->type() == QEvent::ContextMenu) {
+        QMenu menu(edit);
+        QAction *cut = menu.addAction(QStringLiteral("Вырезать"));
+        QAction *copy = menu.addAction(QStringLiteral("Копировать"));
+        QAction *paste = menu.addAction(QStringLiteral("Вставить"));
+        menu.addSeparator();
+        QAction *selectAll = menu.addAction(QStringLiteral("Выделить всё"));
+        cut->setEnabled(edit->hasSelectedText() && !edit->isReadOnly());
+        copy->setEnabled(edit->hasSelectedText());
+        paste->setEnabled(!edit->isReadOnly());
+        QAction *chosen = menu.exec(QCursor::pos());
+        if (chosen == cut) edit->cut();
+        else if (chosen == copy) edit->copy();
+        else if (chosen == paste) {
+            const QString pasted = QGuiApplication::clipboard()->text();
+            static const QRegularExpression digits(QStringLiteral("^[0-9]*$"));
+            if (digits.match(pasted).hasMatch()) edit->insert(pasted);
+            else emit inputBlocked(QStringLiteral("вставка из меню содержит не только цифры"));
+        } else if (chosen == selectAll) edit->selectAll();
+        return true;
+    }
+    if (event->type() == QEvent::DragEnter || event->type() == QEvent::Drop) {
+        emit inputBlocked(QStringLiteral("перетаскивание текста запрещено для числовой цели"));
         return true;
     }
     if (event->type() == QEvent::InputMethod) {

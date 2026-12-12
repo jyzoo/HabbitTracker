@@ -17,7 +17,7 @@
 
 namespace {
 constexpr quint32 kBinaryMagic = 0x48425452; // HBTR
-constexpr quint16 kBinaryVersion = 1;
+constexpr quint16 kBinaryVersion = 2;
 
 QJsonObject toJson(const Habit &habit)
 {
@@ -30,6 +30,7 @@ QJsonObject toJson(const Habit &habit)
     return {{QStringLiteral("id"), habit.id},
             {QStringLiteral("name"), habit.name},
             {QStringLiteral("description"), habit.description},
+            {QStringLiteral("dailyTarget"), habit.dailyTarget},
             {QStringLiteral("everyDay"), habit.everyDay},
             {QStringLiteral("activeDays"), days},
             {QStringLiteral("createdOn"), habit.createdOn.toString(Qt::ISODate)},
@@ -47,6 +48,7 @@ bool fromJson(const QJsonValue &value, Habit *habit)
     if (result.id.isEmpty() || result.name.isEmpty())
         return false;
     result.description = object.value(QStringLiteral("description")).toString();
+    result.dailyTarget = qBound(1, object.value(QStringLiteral("dailyTarget")).toInt(1), 100000);
     result.everyDay = object.value(QStringLiteral("everyDay")).toBool(true);
     for (const QJsonValue &day : object.value(QStringLiteral("activeDays")).toArray()) {
         const int number = day.toInt();
@@ -139,6 +141,7 @@ QVariant HabitModel::data(const QModelIndex &index, int role) const
     case EveryDayRole: return habit.everyDay;
     case ActiveDaysRole: return QVariant::fromValue(habit.activeDays);
     case ScheduledRole: return habit.isScheduledFor(m_currentDate);
+    case DailyTargetRole: return habit.dailyTarget;
     default: return {};
     }
 }
@@ -304,6 +307,7 @@ void HabitModel::load()
         habit.id = settings.value(QStringLiteral("id")).toString();
         habit.name = settings.value(QStringLiteral("name")).toString();
         habit.description = settings.value(QStringLiteral("description")).toString();
+        habit.dailyTarget = settings.value(QStringLiteral("dailyTarget"), 1).toInt();
         habit.everyDay = settings.value(QStringLiteral("everyDay"), true).toBool();
         habit.activeDays = settings.value(QStringLiteral("activeDays")).value<QList<int>>();
         habit.createdOn = settings.value(QStringLiteral("createdOn")).toDate();
@@ -422,11 +426,11 @@ bool HabitModel::exportText(const QString &path, QString *error) const
         QStringList days, dates;
         for (int day : habit.activeDays) days.append(QString::number(day));
         for (const QString &date : habit.completedDates) dates.append(date);
-        const QStringList fields{habit.id, habit.name, habit.description,
+    const QStringList fields{habit.id, habit.name, habit.description,
                                  habit.everyDay ? QStringLiteral("1") : QStringLiteral("0"),
                                  days.join(QLatin1Char(',')),
                                  habit.createdOn.toString(Qt::ISODate),
-                                 dates.join(QLatin1Char(','))};
+                             dates.join(QLatin1Char(',')), QString::number(habit.dailyTarget)};
         QStringList escaped;
         for (const QString &field : fields) escaped.append(escapeField(field));
         out << escaped.join(QLatin1Char('\t')) << '\n';
@@ -460,7 +464,7 @@ bool HabitModel::importText(const QString &path, QString *error)
         if (line.isEmpty()) continue;
         bool valid = true;
         const QStringList fields = splitEscaped(line, &valid);
-        if (!valid || fields.size() != 7 || fields.at(0).isEmpty() || fields.at(1).trimmed().isEmpty()
+        if (!valid || (fields.size() != 7 && fields.size() != 8) || fields.at(0).isEmpty() || fields.at(1).trimmed().isEmpty()
             || (fields.at(3) != QStringLiteral("0") && fields.at(3) != QStringLiteral("1"))) {
             setError(error, QStringLiteral("Ошибка в строке %1.").arg(lineNumber));
             return false;
@@ -485,6 +489,14 @@ bool HabitModel::importText(const QString &path, QString *error)
             return false;
         }
         habit.completedDates = fields.at(6).split(QLatin1Char(','), Qt::SkipEmptyParts);
+        if (fields.size() == 8) {
+            bool targetOk = false;
+            habit.dailyTarget = fields.at(7).toInt(&targetOk);
+            if (!targetOk || habit.dailyTarget < 1 || habit.dailyTarget > 100000) {
+                setError(error, QStringLiteral("Некорректная дневная цель в строке %1.").arg(lineNumber));
+                return false;
+            }
+        }
         for (const QString &date : habit.completedDates) {
             if (!QDate::fromString(date, Qt::ISODate).isValid()) {
                 setError(error, QStringLiteral("Некорректная история выполнений в строке %1.").arg(lineNumber));
@@ -509,7 +521,7 @@ bool HabitModel::exportBinary(const QString &path, QString *error) const
     out << kBinaryMagic << kBinaryVersion << quint32(m_habits.size());
     for (const Habit &habit : m_habits)
         out << habit.id << habit.name << habit.description << habit.everyDay
-            << habit.activeDays << habit.createdOn << habit.completedDates;
+            << habit.activeDays << habit.createdOn << habit.completedDates << qint32(habit.dailyTarget);
     if (out.status() != QDataStream::Ok || !file.commit()) {
         setError(error, file.errorString());
         return false;
@@ -529,7 +541,7 @@ bool HabitModel::importBinary(const QString &path, QString *error)
     quint32 magic = 0, count = 0;
     quint16 version = 0;
     in >> magic >> version >> count;
-    if (in.status() != QDataStream::Ok || magic != kBinaryMagic || version != kBinaryVersion
+    if (in.status() != QDataStream::Ok || magic != kBinaryMagic || (version != 1 && version != 2)
         || count > 100000) {
         setError(error, QStringLiteral("Бинарный файл повреждён или имеет неизвестное магическое число."));
         return false;
@@ -540,6 +552,7 @@ bool HabitModel::importBinary(const QString &path, QString *error)
         Habit habit;
         in >> habit.id >> habit.name >> habit.description >> habit.everyDay
            >> habit.activeDays >> habit.createdOn >> habit.completedDates;
+        if (version >= 2) { qint32 target = 1; in >> target; habit.dailyTarget = target; }
         if (in.status() != QDataStream::Ok || habit.id.isEmpty() || habit.name.trimmed().isEmpty()
             || !habit.createdOn.isValid()) {
             setError(error, QStringLiteral("Бинарный файл содержит повреждённую запись."));

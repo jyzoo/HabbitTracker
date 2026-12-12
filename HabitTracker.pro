@@ -13,7 +13,6 @@ SOURCES += \
     src/remindercontroller.cpp \
     src/statisticswidget.cpp \
     src/digitfilter.cpp \
-    src/eventfilterpage.cpp \
     src/animationpage.cpp \
     src/fileparser.cpp \
     src/parserpage.cpp \
@@ -30,7 +29,6 @@ HEADERS += \
     src/widgets.h \
     src/statisticswidget.h \
     src/digitfilter.h \
-    src/eventfilterpage.h \
     src/animationpage.h \
     src/fileparser.h \
     src/parserpage.h \

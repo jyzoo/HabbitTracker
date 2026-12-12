@@ -9,6 +9,10 @@ class QCheckBox;
 class QLineEdit;
 class QPlainTextEdit;
 class QDialogButtonBox;
+class QSpinBox;
+class QCheckBox;
+class DigitFilter;
+class QLabel;
 
 class HabitDialog : public QDialog
 {
@@ -17,10 +21,15 @@ public:
     explicit HabitDialog(QWidget *parent = nullptr);
     void setHabit(const Habit &habit);
     Habit habit() const;
+    void showEvent(QShowEvent *event) override;
 
 private:
     QLineEdit *m_name = nullptr;
     QPlainTextEdit *m_description = nullptr;
+    QSpinBox *m_dailyTarget = nullptr;
+    QCheckBox *m_filterToggle = nullptr;
+    DigitFilter *m_digitFilter = nullptr;
+    QLabel *m_filterStatus = nullptr;
     QCheckBox *m_everyDay = nullptr;
     QList<QCheckBox *> m_days;
 };

@@ -25,7 +25,6 @@ class LogButton;
 class QTabWidget;
 class QLineEdit;
 class QSortFilterProxyModel;
-class EventFilterPage;
 class StatisticsWidget;
 class AnimationPage;
 class ParserPage;
@@ -44,7 +43,6 @@ public:
 protected:
     void resizeEvent(QResizeEvent *event) override;
     void changeEvent(QEvent *event) override;
-    bool event(QEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
 
 private:
@@ -65,7 +63,6 @@ private:
     QSortFilterProxyModel *m_proxyModel = nullptr;
     QTabWidget *m_tabs = nullptr;
     QLineEdit *m_searchEdit = nullptr;
-    EventFilterPage *m_eventFilterPage = nullptr;
     StatisticsWidget *m_statistics = nullptr;
     AnimationPage *m_animationPage = nullptr;
     ParserPage *m_parserPage = nullptr;

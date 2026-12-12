@@ -3,7 +3,6 @@
 #include "habitdelegate.h"
 #include "habitdialog.h"
 #include "digitfilter.h"
-#include "eventfilterpage.h"
 #include "statisticswidget.h"
 #include "animationpage.h"
 #include "parserpage.h"
@@ -114,16 +113,6 @@ void MainWindow::changeEvent(QEvent *event)
         m_reminderController->setClockUpdatesEnabled(!isMinimized());
 }
 
-bool MainWindow::event(QEvent *event)
-{
-    const bool handled = QWidget::event(event);
-    if (m_eventFilterPage && event->type() == QEvent::WindowActivate)
-        m_eventFilterPage->appendLog(QStringLiteral("[EVENT] окно активировано"));
-    else if (m_eventFilterPage && event->type() == QEvent::WindowDeactivate)
-        m_eventFilterPage->appendLog(QStringLiteral("[EVENT] окно деактивировано"));
-    return handled;
-}
-
 void MainWindow::closeEvent(QCloseEvent *event)
 {
     const auto answer = QMessageBox::question(
@@ -132,8 +121,6 @@ void MainWindow::closeEvent(QCloseEvent *event)
         QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);
     if (answer != QMessageBox::Yes) {
         event->ignore();
-        if (m_eventFilterPage)
-            m_eventFilterPage->appendLog(QStringLiteral("[CLOSE] закрытие отменено -> ignore()"));
         return;
     }
     if (m_fileManagerPage)
@@ -142,8 +129,6 @@ void MainWindow::closeEvent(QCloseEvent *event)
         m_model->saveNow();
     if (m_parserPage)
         m_parserPage->shutdown();
-    if (m_eventFilterPage)
-        m_eventFilterPage->appendLog(QStringLiteral("[CLOSE] данные сохранены -> accept()"));
     event->accept();
 }
 
@@ -341,15 +326,13 @@ void MainWindow::setupUi()
     m_demoRowLayout->addStretch();
     dashboardLayout->addLayout(m_demoRowLayout);
 
-    m_eventFilterPage = new EventFilterPage(m_tabs);
     m_statistics = new StatisticsWidget(m_model, m_tabs);
     m_animationPage = new AnimationPage(m_tabs);
     m_parserPage = new ParserPage(m_tabs);
     m_fileManagerPage = new FileManagerPage(m_model, m_tabs);
     m_tabs->addTab(dashboard, QStringLiteral("Привычки"));
     m_tabs->addTab(m_statistics, QStringLiteral("Статистика"));
-    m_tabs->addTab(m_eventFilterPage, QStringLiteral("События (ЛР7)"));
-    m_tabs->addTab(m_animationPage, QStringLiteral("Анимация (ЛР8)"));
+    m_tabs->addTab(m_animationPage, QStringLiteral("Интерфейс"));
     m_tabs->addTab(m_parserPage, QStringLiteral("Файловый поток (ЛР9)"));
     m_tabs->addTab(m_fileManagerPage, QStringLiteral("Файлы (ЛР10)"));
     m_tabs->setCurrentIndex(0);
@@ -365,7 +348,6 @@ void MainWindow::setupUi()
     saveShortcut->setContext(Qt::ApplicationShortcut);
     connect(saveShortcut, &QShortcut::activated, this, [this] {
         m_model->saveNow();
-        m_eventFilterPage->saveSession();
         m_reminderStatus->setText(QStringLiteral("Данные сохранены"));
         qDebug() << "[SAVE] данные привычек сохранены (Ctrl+S)";
     });

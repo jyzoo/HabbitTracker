@@ -79,6 +79,7 @@ void HabitDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
     const QString description = index.data(HabitModel::DescriptionRole).toString();
     const QString schedule = index.data(HabitModel::ScheduleRole).toString();
     const int streak = index.data(HabitModel::StreakRole).toInt();
+    const int dailyTarget = index.data(HabitModel::DailyTargetRole).toInt();
     const QDate created = index.data(HabitModel::CreatedRole).toDate();
 
     QFont nameFont = option.font;
@@ -97,8 +98,8 @@ void HabitDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
                       Qt::AlignVCenter | Qt::TextSingleLine, description);
     painter->drawText(QRect(textLeft, card.top() + 65, card.width() - 270, 20),
                       Qt::AlignVCenter | Qt::TextSingleLine,
-                      QStringLiteral("%1  ·  Серия %2 дн.  ·  с %3")
-                          .arg(schedule).arg(streak)
+                      QStringLiteral("%1  ·  цель %2/день  ·  серия %3 дн.  ·  с %4")
+                          .arg(schedule).arg(dailyTarget).arg(streak)
                           .arg(created.toString(QStringLiteral("dd.MM.yyyy"))));
 
     const QRect statusRect(card.right() - 170, card.top() + 17, 146, 26);
