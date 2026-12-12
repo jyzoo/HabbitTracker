@@ -10,6 +10,7 @@ struct Habit
     QString id;
     QString name;
     QString description;
+    QString category;
     bool everyDay = true;
     int dailyTarget = 1;
     // Monday = 1 ... Sunday = 7, matching QDate::dayOfWeek().

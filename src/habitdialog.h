@@ -26,6 +26,7 @@ public:
 
 private:
     QLineEdit *m_name = nullptr;
+    QLineEdit *m_category = nullptr;
     QPlainTextEdit *m_description = nullptr;
     QSpinBox *m_dailyTarget = nullptr;
     QCheckBox *m_filterToggle = nullptr;

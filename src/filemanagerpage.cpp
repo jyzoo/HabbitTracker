@@ -35,6 +35,22 @@
 #include <QSqlError>
 #include <QTableView>
 
+namespace {
+class HabitSqlTableModel final : public QSqlTableModel
+{
+public:
+    using QSqlTableModel::QSqlTableModel;
+    Qt::ItemFlags flags(const QModelIndex &index) const override
+    {
+        Qt::ItemFlags result = QSqlTableModel::flags(index);
+        if (index.column() == 0 || index.column() == 6 || index.column() == 7
+            || index.column() == 8 || index.column() == 9)
+            result &= ~Qt::ItemIsEditable;
+        return result;
+    }
+};
+}
+
 FileManagerPage::FileManagerPage(HabitModel *habits, QWidget *parent)
     : QWidget(parent), m_habits(habits)
 {
@@ -182,7 +198,7 @@ FileManagerPage::FileManagerPage(HabitModel *habits, QWidget *parent)
     auto *databaseSearch = new QLineEdit(databasePage);
     databaseSearch->setPlaceholderText(QStringLiteral("Поиск по названию или описанию…"));
     databaseLayout->addWidget(databaseSearch);
-    m_sqlModel = new QSqlTableModel(this, m_habits->database());
+    m_sqlModel = new HabitSqlTableModel(this, m_habits->database());
     m_sqlModel->setTable(QStringLiteral("habits"));
     m_sqlModel->setEditStrategy(QSqlTableModel::OnManualSubmit);
     m_sqlModel->setSort(1, Qt::AscendingOrder);
@@ -190,6 +206,7 @@ FileManagerPage::FileManagerPage(HabitModel *habits, QWidget *parent)
     m_sqlView = new QTableView(databasePage);
     m_sqlView->setModel(m_sqlModel);
     m_sqlView->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_sqlView->setSortingEnabled(true);
     m_sqlView->setAlternatingRowColors(true);
     m_sqlView->hideColumn(0);
     m_sqlView->horizontalHeader()->setStretchLastSection(true);
@@ -236,7 +253,8 @@ FileManagerPage::FileManagerPage(HabitModel *habits, QWidget *parent)
 
 void FileManagerPage::filterDatabase(const QString &text)
 {
-    const QString escaped = text.trimmed().toHtmlEscaped().replace(QLatin1Char('\''), QStringLiteral("''"));
+    QString escaped = text.trimmed();
+    escaped.replace(QLatin1Char('\''), QStringLiteral("''"));
     m_sqlModel->setFilter(escaped.isEmpty() ? QString() : QStringLiteral("name LIKE '%%1%' OR description LIKE '%%1%'").arg(escaped));
     m_sqlModel->select();
 }

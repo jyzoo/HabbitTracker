@@ -13,14 +13,15 @@
 #include <QCursor>
 #include <QAction>
 #include <QRegularExpression>
+#include <QKeySequence>
 
 bool HotkeyFilter::eventFilter(QObject *, QEvent *event)
 {
     if (event->type() != QEvent::KeyPress)
         return false;
     auto *key = static_cast<QKeyEvent *>(event);
-    if (key->modifiers() == Qt::ControlModifier && key->key() == Qt::Key_F) {
-        qDebug() << "[HOTKEY] Ctrl+F";
+    if (key->matches(QKeySequence::Find)) {
+        qDebug() << "[HOTKEY] find shortcut";
         emit findRequested();
         return true;
     }
@@ -79,21 +80,17 @@ bool DigitFilter::eventFilter(QObject *watched, QEvent *event)
         return false;
 
     auto *key = static_cast<QKeyEvent *>(event);
-    if (key->modifiers() & Qt::ControlModifier) {
-        switch (key->key()) {
-        case Qt::Key_A: case Qt::Key_C: case Qt::Key_X: case Qt::Key_Z: case Qt::Key_Y:
-            return false;
-        case Qt::Key_V: {
+    if (key->matches(QKeySequence::SelectAll) || key->matches(QKeySequence::Copy)
+        || key->matches(QKeySequence::Cut) || key->matches(QKeySequence::Undo)
+        || key->matches(QKeySequence::Redo))
+        return false;
+    if (key->matches(QKeySequence::Paste)) {
             const QString pasted = QGuiApplication::clipboard()->text();
             static const QRegularExpression digits(QStringLiteral("^[0-9]*$"));
             if (digits.match(pasted).hasMatch())
                 return false;
             emit inputBlocked(QStringLiteral("вставка из буфера содержит не только цифры"));
             return true;
-        }
-        default:
-            break;
-        }
     }
 
     // Let navigation, editing, and modifier-only keys keep QLineEdit's behavior.

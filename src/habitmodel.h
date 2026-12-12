@@ -64,7 +64,7 @@ private:
     void save() const;
     void insertSampleHabits();
     static QString scheduleText(const Habit &habit);
-    void replaceHabits(QVector<Habit> habits);
+    bool replaceHabits(QVector<Habit> habits, QString *error = nullptr);
     bool openDatabase();
     bool loadDatabase();
     bool saveDatabase() const;

@@ -22,7 +22,7 @@ void WeatherService::fetch(const QString &city)
 {
     const QString name = city.trimmed();
     if (name.isEmpty() || name.size() > 80) { emit errorOccurred(QStringLiteral("Введите название города длиной до 80 символов.")); return; }
-    if (m_reply) { m_reply->abort(); m_reply->deleteLater(); m_reply = nullptr; }
+    if (m_reply) { m_reply->disconnect(this); m_reply->abort(); m_reply->deleteLater(); m_reply = nullptr; }
     QUrl url(QStringLiteral("https://geocoding-api.open-meteo.com/v1/search"));
     QUrlQuery query; query.addQueryItem(QStringLiteral("name"), name); query.addQueryItem(QStringLiteral("count"), QStringLiteral("1"));
     query.addQueryItem(QStringLiteral("language"), QStringLiteral("ru")); query.addQueryItem(QStringLiteral("format"), QStringLiteral("json"));
@@ -74,7 +74,8 @@ void WeatherService::loadCache(const QString &city)
     const QJsonObject root = QJsonDocument::fromJson(file.readAll()).object();
     if (root.value(QStringLiteral("city")).toString().compare(city, Qt::CaseInsensitive) != 0) return;
     const QJsonObject data = root.value(QStringLiteral("weather")).toObject();
-    if (!data.value(QStringLiteral("savedAt")).isDouble() || QDateTime::currentDateTimeUtc().toSecsSinceEpoch() - data.value(QStringLiteral("savedAt")).toInteger() > 3600) return;
+    const qint64 age = QDateTime::currentDateTimeUtc().toSecsSinceEpoch() - data.value(QStringLiteral("savedAt")).toInteger();
+    if (!data.value(QStringLiteral("savedAt")).isDouble() || age < 0 || age > 3600) return;
     emit weatherReady(city, data.value(QStringLiteral("temperature")).toDouble(), data.value(QStringLiteral("humidity")).toInt(), data.value(QStringLiteral("description")).toString(), true);
 }
 

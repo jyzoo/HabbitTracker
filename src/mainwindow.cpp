@@ -38,6 +38,8 @@
 #include <QDateTime>
 #include <QTextStream>
 #include <QTimer>
+#include <QSystemTrayIcon>
+#include <QStyle>
 
 namespace {
 void appendActivity(const QString &entry)
@@ -80,7 +82,7 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent)
     connect(m_reminderController, &ReminderController::reminderTriggered, this, [this] {
         m_reminderStatus->setText(QStringLiteral("Пора уделить время своим привычкам."));
         QApplication::alert(this, 1000);
-        qDebug() << "[REMINDER] настало заданное время";
+        showReminderNotification();
     });
     connect(m_model, &QAbstractItemModel::dataChanged, this, [this] {
         refreshSummary();
@@ -106,8 +108,32 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent)
     updateSelectedActions();
 }
 
+void MainWindow::showReminderNotification()
+{
+#if defined(Q_OS_WIN)
+    if (!m_trayIcon && QSystemTrayIcon::isSystemTrayAvailable()) {
+        m_trayIcon = new QSystemTrayIcon(style()->standardIcon(QStyle::SP_ComputerIcon), this);
+        m_trayIcon->setToolTip(QStringLiteral("HabitTracker"));
+        m_trayIcon->show();
+    }
+    if (m_trayIcon && m_trayIcon->supportsMessages())
+        m_trayIcon->showMessage(QStringLiteral("HabitTracker"), QStringLiteral("Пора уделить время своим привычкам."), QSystemTrayIcon::Information, 5000);
+    else
+        qInfo() << "[REMINDER] уведомления Windows недоступны; напоминание отображено в окне";
+#elif defined(Q_OS_LINUX)
+    qInfo() << "[REMINDER] Пора уделить время своим привычкам (Linux; DBus уведомления не настроены)";
+#else
+    qInfo() << "[REMINDER] Пора уделить время своим привычкам";
+#endif
+}
+
 MainWindow::~MainWindow()
 {
+    if (m_fileManagerPage) {
+        m_fileManagerPage->shutdown();
+        delete m_fileManagerPage;
+        m_fileManagerPage = nullptr;
+    }
     qDebug() << "[DESTROY] MainWindow; дочерние виджеты и модель удалятся автоматически";
 }
 
@@ -319,7 +345,8 @@ void MainWindow::setupUi()
     hint->setObjectName("eyebrow");
     listHeading->addWidget(hint);
     m_searchEdit = new QLineEdit(dashboard);
-    m_searchEdit->setPlaceholderText(QStringLiteral("Поиск привычек (Ctrl+F)"));
+    m_searchEdit->setPlaceholderText(QStringLiteral("Поиск привычек (%1)")
+        .arg(QKeySequence(QKeySequence::Find).toString(QKeySequence::NativeText)));
     m_searchEdit->setClearButtonEnabled(true);
     dashboardLayout->addWidget(m_searchEdit);
     dashboardLayout->addLayout(listHeading);
@@ -399,7 +426,7 @@ void MainWindow::setupUi()
     connect(saveShortcut, &QShortcut::activated, this, [this] {
         m_model->saveNow();
         m_reminderStatus->setText(QStringLiteral("Данные сохранены"));
-        qDebug() << "[SAVE] данные привычек сохранены (Ctrl+S)";
+        qDebug() << "[SAVE] данные привычек сохранены";
     });
     auto *newShortcut = new QShortcut(QKeySequence::New, this);
     newShortcut->setContext(Qt::ApplicationShortcut);

@@ -30,6 +30,7 @@ class FileManagerPage;
 class HotkeyFilter;
 class QGraphicsOpacityEffect;
 class WeatherService;
+class QSystemTrayIcon;
 
 class MainWindow : public QWidget
 {
@@ -59,6 +60,7 @@ private:
     void deleteDemoPanel();
     void animateProgress(int target);
     void showCompletionNotice(bool completed);
+    void showReminderNotification();
     QModelIndex sourceCurrentIndex() const;
 
     HabitModel *m_model = nullptr;
@@ -86,6 +88,7 @@ private:
     QTimeEdit *m_reminderTime = nullptr;
     ReminderController *m_reminderController = nullptr;
     WeatherService *m_weatherService = nullptr;
+    QSystemTrayIcon *m_trayIcon = nullptr;
     QLabel *m_weatherLabel = nullptr;
     QLineEdit *m_weatherCity = nullptr;
     QDate m_currentDate;

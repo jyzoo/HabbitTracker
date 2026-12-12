@@ -19,10 +19,11 @@
 #include <QXmlStreamReader>
 #include <QXmlStreamWriter>
 #include <QUuid>
+#include <QSet>
 
 namespace {
 constexpr quint32 kBinaryMagic = 0x48425452; // HBTR
-constexpr quint16 kBinaryVersion = 2;
+constexpr quint16 kBinaryVersion = 3;
 
 QJsonObject toJson(const Habit &habit)
 {
@@ -35,6 +36,7 @@ QJsonObject toJson(const Habit &habit)
     return {{QStringLiteral("id"), habit.id},
             {QStringLiteral("name"), habit.name},
             {QStringLiteral("description"), habit.description},
+            {QStringLiteral("category"), habit.category},
             {QStringLiteral("dailyTarget"), habit.dailyTarget},
             {QStringLiteral("everyDay"), habit.everyDay},
             {QStringLiteral("activeDays"), days},
@@ -50,10 +52,11 @@ bool fromJson(const QJsonValue &value, Habit *habit)
     Habit result;
     result.id = object.value(QStringLiteral("id")).toString();
     result.name = object.value(QStringLiteral("name")).toString().trimmed();
-    if (result.id.isEmpty() || result.name.isEmpty() || result.name.size() > 120
-        || result.description.size() > 2000)
-        return false;
     result.description = object.value(QStringLiteral("description")).toString();
+    result.category = object.value(QStringLiteral("category")).toString();
+    if (result.id.isEmpty() || result.name.isEmpty() || result.name.size() > 120
+        || result.description.size() > 2000 || result.category.size() > 60)
+        return false;
     result.dailyTarget = object.value(QStringLiteral("dailyTarget")).toInt(1);
     if (result.dailyTarget < 1 || result.dailyTarget > 100000) return false;
     result.everyDay = object.value(QStringLiteral("everyDay")).toBool(true);
@@ -267,7 +270,7 @@ bool HabitModel::removeRows(int row, int count, const QModelIndex &parent)
 void HabitModel::insertHabit(const Habit &habit)
 {
     if (habit.name.trimmed().isEmpty() || habit.name.trimmed().size() > 120
-        || habit.description.size() > 2000 || habit.dailyTarget < 1 || habit.dailyTarget > 100000)
+        || habit.description.size() > 2000 || habit.category.size() > 60 || habit.dailyTarget < 1 || habit.dailyTarget > 100000)
         return;
     const int row = rowCount();
     if (!insertRow(row))
@@ -286,7 +289,7 @@ void HabitModel::insertHabit(const Habit &habit)
 bool HabitModel::updateHabit(int row, const Habit &habit)
 {
     if (row < 0 || row >= m_habits.size() || habit.name.trimmed().isEmpty()
-        || habit.name.trimmed().size() > 120 || habit.description.size() > 2000
+        || habit.name.trimmed().size() > 120 || habit.description.size() > 2000 || habit.category.size() > 60
         || habit.dailyTarget < 1 || habit.dailyTarget > 100000)
         return false;
     Habit updated = habit;
@@ -434,7 +437,7 @@ bool HabitModel::openDatabase()
 bool HabitModel::loadDatabase()
 {
     QSqlQuery query(m_database);
-    if (!query.exec(QStringLiteral("SELECT id,name,description,target_value,created_at,every_day,active_days FROM habits WHERE is_active=1 ORDER BY rowid"))) {
+    if (!query.exec(QStringLiteral("SELECT id,name,description,target_value,created_at,every_day,active_days,category FROM habits WHERE is_active=1 ORDER BY rowid"))) {
         qCritical() << "[SQL] чтение привычек:" << query.lastError().text(); return false;
     }
     QVector<Habit> loaded;
@@ -443,6 +446,7 @@ bool HabitModel::loadDatabase()
         h.description=query.value(2).toString(); h.dailyTarget=query.value(3).toInt();
         h.createdOn=QDate::fromString(query.value(4).toString(),Qt::ISODate);
         h.everyDay=query.value(5).toBool();
+        h.category=query.value(7).toString();
         for (const QString &day : query.value(6).toString().split(QLatin1Char(','), Qt::SkipEmptyParts)) h.activeDays.append(day.toInt());
         QSqlQuery records(m_database); records.prepare(QStringLiteral("SELECT completion_date FROM habit_records WHERE habit_id=? AND completed=1")); records.addBindValue(h.id);
         if (!records.exec()) { qCritical() << "[SQL] чтение записей:" << records.lastError().text(); return false; }
@@ -470,11 +474,17 @@ bool HabitModel::saveDatabase() const
     const QStringList deletes{QStringLiteral("DELETE FROM habit_records"), QStringLiteral("DELETE FROM habits")};
     for (const QString &sql : deletes) if (!query.exec(sql)) { db.rollback(); qCritical() << query.lastError().text(); return false; }
     for (const Habit &h : m_habits) {
-        query.prepare(QStringLiteral("INSERT INTO habits(id,name,description,target_value,created_at,is_active,every_day,active_days) VALUES(?,?,?,?,?,1,?,?)"));
+        if (!h.category.trimmed().isEmpty()) {
+            query.prepare(QStringLiteral("INSERT OR IGNORE INTO categories(name) VALUES(?)"));
+            query.addBindValue(h.category.trimmed());
+            if (!query.exec()) { db.rollback(); qCritical() << "[SQL] category:" << query.lastError().text(); return false; }
+        }
+        query.prepare(QStringLiteral("INSERT INTO habits(id,name,description,target_value,created_at,is_active,every_day,active_days,category) VALUES(?,?,?,?,?,1,?,?,?)"));
         query.addBindValue(h.id); query.addBindValue(h.name); query.addBindValue(h.description); query.addBindValue(h.dailyTarget);
         query.addBindValue(h.createdOn.toString(Qt::ISODate)); query.addBindValue(h.everyDay);
         QStringList days; for (int day : h.activeDays) days.append(QString::number(day));
         query.addBindValue(days.join(QLatin1Char(',')));
+        query.addBindValue(h.category);
         if (!query.exec()) { db.rollback(); qCritical() << "[SQL] insert habit:" << query.lastError().text(); return false; }
         for (const QString &date : h.completedDates) {
             query.prepare(QStringLiteral("INSERT INTO habit_records(habit_id,completion_date,completed,value) VALUES(?,?,1,1)"));
@@ -557,8 +567,7 @@ bool HabitModel::loadJson(const QString &path, QString *error)
         }
         loaded.append(habit);
     }
-    replaceHabits(loaded);
-    return true;
+    return replaceHabits(loaded, error);
 }
 
 bool HabitModel::exportText(const QString &path, QString *error) const
@@ -579,7 +588,7 @@ bool HabitModel::exportText(const QString &path, QString *error) const
                                  habit.everyDay ? QStringLiteral("1") : QStringLiteral("0"),
                                  days.join(QLatin1Char(',')),
                                  habit.createdOn.toString(Qt::ISODate),
-                             dates.join(QLatin1Char(',')), QString::number(habit.dailyTarget)};
+                             dates.join(QLatin1Char(',')), QString::number(habit.dailyTarget), habit.category};
         QStringList escaped;
         for (const QString &field : fields) escaped.append(escapeField(field));
         out << escaped.join(QLatin1Char('\t')) << '\n';
@@ -613,7 +622,7 @@ bool HabitModel::importText(const QString &path, QString *error)
         if (line.isEmpty()) continue;
         bool valid = true;
         const QStringList fields = splitEscaped(line, &valid);
-        if (!valid || (fields.size() != 7 && fields.size() != 8) || fields.at(0).isEmpty() || fields.at(1).trimmed().isEmpty()
+        if (!valid || (fields.size() != 7 && fields.size() != 8 && fields.size() != 9) || fields.at(0).isEmpty() || fields.at(1).trimmed().isEmpty()
             || (fields.at(3) != QStringLiteral("0") && fields.at(3) != QStringLiteral("1"))) {
             setError(error, QStringLiteral("Ошибка в строке %1.").arg(lineNumber));
             return false;
@@ -646,6 +655,15 @@ bool HabitModel::importText(const QString &path, QString *error)
                 return false;
             }
         }
+        if (fields.size() == 9) {
+            bool targetOk = false;
+            habit.dailyTarget = fields.at(7).toInt(&targetOk);
+            habit.category = fields.at(8);
+            if (!targetOk || habit.dailyTarget < 1 || habit.dailyTarget > 100000 || habit.category.size() > 60) {
+                setError(error, QStringLiteral("Некорректная цель или категория в строке %1.").arg(lineNumber));
+                return false;
+            }
+        }
         for (const QString &date : habit.completedDates) {
             if (!QDate::fromString(date, Qt::ISODate).isValid()) {
                 setError(error, QStringLiteral("Некорректная история выполнений в строке %1.").arg(lineNumber));
@@ -654,8 +672,7 @@ bool HabitModel::importText(const QString &path, QString *error)
         }
         loaded.append(habit);
     }
-    replaceHabits(loaded);
-    return true;
+    return replaceHabits(loaded, error);
 }
 
 bool HabitModel::exportBinary(const QString &path, QString *error) const
@@ -668,9 +685,11 @@ bool HabitModel::exportBinary(const QString &path, QString *error) const
     QDataStream out(&file);
     out.setVersion(QDataStream::Qt_6_0);
     out << kBinaryMagic << kBinaryVersion << quint32(m_habits.size());
-    for (const Habit &habit : m_habits)
+    for (const Habit &habit : m_habits) {
         out << habit.id << habit.name << habit.description << habit.everyDay
             << habit.activeDays << habit.createdOn << habit.completedDates << qint32(habit.dailyTarget);
+        out << habit.category;
+    }
     if (out.status() != QDataStream::Ok || !file.commit()) {
         setError(error, file.errorString());
         return false;
@@ -690,7 +709,7 @@ bool HabitModel::importBinary(const QString &path, QString *error)
     quint32 magic = 0, count = 0;
     quint16 version = 0;
     in >> magic >> version >> count;
-    if (in.status() != QDataStream::Ok || magic != kBinaryMagic || (version != 1 && version != 2)
+    if (in.status() != QDataStream::Ok || magic != kBinaryMagic || (version != 1 && version != 2 && version != 3)
         || count > 100000) {
         setError(error, QStringLiteral("Бинарный файл повреждён или имеет неизвестное магическое число."));
         return false;
@@ -702,6 +721,7 @@ bool HabitModel::importBinary(const QString &path, QString *error)
         in >> habit.id >> habit.name >> habit.description >> habit.everyDay
            >> habit.activeDays >> habit.createdOn >> habit.completedDates;
         if (version >= 2) { qint32 target = 1; in >> target; habit.dailyTarget = target; }
+        if (version >= 3) in >> habit.category;
         if (in.status() != QDataStream::Ok || habit.id.isEmpty() || habit.name.trimmed().isEmpty()
             || !habit.createdOn.isValid()) {
             setError(error, QStringLiteral("Бинарный файл содержит повреждённую запись."));
@@ -709,8 +729,7 @@ bool HabitModel::importBinary(const QString &path, QString *error)
         }
         loaded.append(habit);
     }
-    replaceHabits(loaded);
-    return true;
+    return replaceHabits(loaded, error);
 }
 
 bool HabitModel::exportXml(const QString &path, QString *error) const
@@ -726,6 +745,7 @@ bool HabitModel::exportXml(const QString &path, QString *error) const
         xml.writeAttribute(QStringLiteral("createdOn"), h.createdOn.toString(Qt::ISODate));
         xml.writeTextElement(QStringLiteral("name"), h.name);
         xml.writeTextElement(QStringLiteral("description"), h.description);
+        xml.writeTextElement(QStringLiteral("category"), h.category);
         QStringList days; for (int d : h.activeDays) days.append(QString::number(d));
         xml.writeTextElement(QStringLiteral("activeDays"), days.join(QLatin1Char(';')));
         for (const QString &date : h.completedDates) xml.writeTextElement(QStringLiteral("completedDate"), date);
@@ -750,17 +770,22 @@ bool HabitModel::importXml(const QString &path, QString *error)
         } else if (xml.isStartElement() && xml.name() == QStringLiteral("habit")) {
             const auto attrs = xml.attributes(); Habit h;
             h.id = attrs.value(QStringLiteral("id")).toString();
-            h.everyDay = attrs.value(QStringLiteral("everyDay")) == QStringLiteral("true");
+            const QString everyDay = attrs.value(QStringLiteral("everyDay")).toString();
+            if (everyDay != QStringLiteral("true") && everyDay != QStringLiteral("false")) {
+                setError(error, QStringLiteral("Некорректное расписание привычки в XML.")); return false;
+            }
+            h.everyDay = everyDay == QStringLiteral("true");
             bool targetOk = false; h.dailyTarget = attrs.value(QStringLiteral("dailyTarget")).toInt(&targetOk);
             h.createdOn = QDate::fromString(attrs.value(QStringLiteral("createdOn")).toString(), Qt::ISODate);
             while (xml.readNextStartElement()) {
                 const QString tag = xml.name().toString(); const QString value = xml.readElementText();
                 if (tag == QStringLiteral("name")) h.name = value.trimmed();
                 else if (tag == QStringLiteral("description")) h.description = value;
+                else if (tag == QStringLiteral("category")) h.category = value;
                 else if (tag == QStringLiteral("activeDays")) for (const QString &d : value.split(QLatin1Char(';'), Qt::SkipEmptyParts)) h.activeDays.append(d.toInt());
                 else if (tag == QStringLiteral("completedDate")) h.completedDates.append(value);
             }
-            if (h.id.isEmpty() || h.name.isEmpty() || !targetOk || h.dailyTarget < 1 || h.dailyTarget > 100000
+            if (h.id.isEmpty() || h.name.isEmpty() || h.name.size() > 120 || h.description.size() > 2000 || h.category.size() > 60 || !targetOk || h.dailyTarget < 1 || h.dailyTarget > 100000
                 || !h.createdOn.isValid()) { setError(error, QStringLiteral("Некорректная запись привычки в XML.")); return false; }
             for (int d : h.activeDays) if (d < 1 || d > 7) { setError(error, QStringLiteral("Недопустимый день недели в XML.")); return false; }
             for (const QString &date : h.completedDates) if (!QDate::fromString(date, Qt::ISODate).isValid()) { setError(error, QStringLiteral("Некорректная дата выполнения в XML.")); return false; }
@@ -768,7 +793,7 @@ bool HabitModel::importXml(const QString &path, QString *error)
         }
     }
     if (xml.hasError() || !rootSeen) { setError(error, xml.hasError() ? xml.errorString() : QStringLiteral("Пустой XML.")); return false; }
-    replaceHabits(loaded); return true;
+    return replaceHabits(loaded, error);
 }
 
 bool HabitModel::exportCsv(const QString &path, QString *error) const
@@ -776,12 +801,12 @@ bool HabitModel::exportCsv(const QString &path, QString *error) const
     QSaveFile file(path); if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) { setError(error, file.errorString()); return false; }
     QTextStream out(&file); out.setEncoding(QStringConverter::Utf8);
     out << "# HabitTracker CSV v1\n";
-    const QStringList headers{QStringLiteral("id"), QStringLiteral("name"), QStringLiteral("description"), QStringLiteral("everyDay"), QStringLiteral("dailyTarget"), QStringLiteral("createdOn"), QStringLiteral("activeDays"), QStringLiteral("completedDates")};
+    const QStringList headers{QStringLiteral("id"), QStringLiteral("name"), QStringLiteral("description"), QStringLiteral("category"), QStringLiteral("everyDay"), QStringLiteral("dailyTarget"), QStringLiteral("createdOn"), QStringLiteral("activeDays"), QStringLiteral("completedDates")};
     QStringList escaped; for (const QString &cell : headers) escaped.append(csvCell(cell)); out << escaped.join(QLatin1Char(',')) << '\n';
     for (const Habit &h : m_habits) {
         QStringList days, dates; for (int d : h.activeDays) days.append(QString::number(d));
         for (const QString &d : h.completedDates) dates.append(d);
-        const QStringList cells{h.id,h.name,h.description,h.everyDay?QStringLiteral("1"):QStringLiteral("0"),QString::number(h.dailyTarget),h.createdOn.toString(Qt::ISODate),days.join(QLatin1Char(';')),dates.join(QLatin1Char(';'))};
+        const QStringList cells{h.id,h.name,h.description,h.category,h.everyDay?QStringLiteral("1"):QStringLiteral("0"),QString::number(h.dailyTarget),h.createdOn.toString(Qt::ISODate),days.join(QLatin1Char(';')),dates.join(QLatin1Char(';'))};
         escaped.clear(); for (const QString &cell : cells) escaped.append(csvCell(cell)); out << escaped.join(QLatin1Char(',')) << '\n';
     }
     out.flush(); if (out.status() != QTextStream::Ok || !file.commit()) { setError(error, file.errorString()); return false; }
@@ -796,23 +821,23 @@ bool HabitModel::importCsv(const QString &path, QString *error)
     const qsizetype firstLine = text.indexOf(QLatin1Char('\n'));
     if (firstLine < 0 || text.first(firstLine).trimmed() != QStringLiteral("# HabitTracker CSV v1")) { setError(error, QStringLiteral("Неизвестный CSV формат или версия.")); return false; }
     QVector<QStringList> rows; if (!parseCsv(text.mid(firstLine + 1), &rows) || rows.isEmpty()) { setError(error, QStringLiteral("Некорректная CSV структура или кавычки.")); return false; }
-    const QStringList expected{QStringLiteral("id"),QStringLiteral("name"),QStringLiteral("description"),QStringLiteral("everyDay"),QStringLiteral("dailyTarget"),QStringLiteral("createdOn"),QStringLiteral("activeDays"),QStringLiteral("completedDates")};
+    const QStringList expected{QStringLiteral("id"),QStringLiteral("name"),QStringLiteral("description"),QStringLiteral("category"),QStringLiteral("everyDay"),QStringLiteral("dailyTarget"),QStringLiteral("createdOn"),QStringLiteral("activeDays"),QStringLiteral("completedDates")};
     if (rows.first() != expected) { setError(error, QStringLiteral("Заголовок CSV не соответствует версии 1.")); return false; }
     QVector<Habit> loaded;
     for (qsizetype i=1; i<rows.size(); ++i) {
         const QStringList &f=rows.at(i); bool targetOk=false; Habit h;
-        if (f.size()!=8 || f.at(0).isEmpty() || f.at(1).trimmed().isEmpty() || (f.at(3)!=QStringLiteral("0") && f.at(3)!=QStringLiteral("1"))) { setError(error, QStringLiteral("Некорректная CSV строка %1.").arg(i+2)); return false; }
-        h.id=f.at(0); h.name=f.at(1).trimmed(); h.description=f.at(2); h.everyDay=f.at(3)==QStringLiteral("1");
-        h.dailyTarget=f.at(4).toInt(&targetOk); h.createdOn=QDate::fromString(f.at(5),Qt::ISODate);
+        if (f.size()!=9 || f.at(0).isEmpty() || f.at(1).trimmed().isEmpty() || (f.at(4)!=QStringLiteral("0") && f.at(4)!=QStringLiteral("1"))) { setError(error, QStringLiteral("Некорректная CSV строка %1.").arg(i+2)); return false; }
+        h.id=f.at(0); h.name=f.at(1).trimmed(); h.description=f.at(2); h.category=f.at(3); h.everyDay=f.at(4)==QStringLiteral("1");
+        h.dailyTarget=f.at(5).toInt(&targetOk); h.createdOn=QDate::fromString(f.at(6),Qt::ISODate);
         if (!targetOk || h.dailyTarget<1 || h.dailyTarget>100000 || !h.createdOn.isValid()) { setError(error, QStringLiteral("Некорректная цель или дата в строке %1.").arg(i+2)); return false; }
-        for (const QString &d:f.at(6).split(QLatin1Char(';'),Qt::SkipEmptyParts)) { bool ok=false; int day=d.toInt(&ok); if(!ok||day<1||day>7){setError(error,QStringLiteral("День недели повреждён в строке %1.").arg(i+2));return false;} h.activeDays.append(day); }
-        for (const QString &d:f.at(7).split(QLatin1Char(';'),Qt::SkipEmptyParts)) { if(!QDate::fromString(d,Qt::ISODate).isValid()){setError(error,QStringLiteral("Дата выполнения повреждена в строке %1.").arg(i+2));return false;} h.completedDates.append(d); }
+        for (const QString &d:f.at(7).split(QLatin1Char(';'),Qt::SkipEmptyParts)) { bool ok=false; int day=d.toInt(&ok); if(!ok||day<1||day>7){setError(error,QStringLiteral("День недели повреждён в строке %1.").arg(i+2));return false;} h.activeDays.append(day); }
+        for (const QString &d:f.at(8).split(QLatin1Char(';'),Qt::SkipEmptyParts)) { if(!QDate::fromString(d,Qt::ISODate).isValid()){setError(error,QStringLiteral("Дата выполнения повреждена в строке %1.").arg(i+2));return false;} h.completedDates.append(d); }
         loaded.append(h);
     }
-    replaceHabits(loaded); return true;
+    return replaceHabits(loaded, error);
 }
 
-void HabitModel::replaceHabits(QVector<Habit> habits)
+bool HabitModel::replaceHabits(QVector<Habit> habits, QString *error)
 {
     for (Habit &habit : habits) {
         if (habit.id.isEmpty())
@@ -820,11 +845,29 @@ void HabitModel::replaceHabits(QVector<Habit> habits)
         if (!habit.createdOn.isValid())
             habit.createdOn = QDate::currentDate();
     }
+    QSet<QString> ids;
+    for (const Habit &habit : habits) {
+        if (ids.contains(habit.id)) { setError(error, QStringLiteral("В файле повторяется идентификатор привычки.")); return false; }
+        if (habit.name.trimmed().isEmpty() || habit.name.trimmed().size() > 120 || habit.description.size() > 2000
+            || habit.category.size() > 60 || habit.dailyTarget < 1 || habit.dailyTarget > 100000) {
+            setError(error, QStringLiteral("Данные привычки выходят за допустимые пределы.")); return false;
+        }
+        for (int day : habit.activeDays) if (day < 1 || day > 7) { setError(error, QStringLiteral("Недопустимый день недели.")); return false; }
+        for (const QString &date : habit.completedDates) if (!QDate::fromString(date, Qt::ISODate).isValid()) { setError(error, QStringLiteral("Некорректная дата выполнения.")); return false; }
+        ids.insert(habit.id);
+    }
+    QVector<Habit> previous = std::move(m_habits);
+    m_habits = habits;
+    if (!saveDatabase()) {
+        m_habits = std::move(previous);
+        setError(error, QStringLiteral("SQLite отклонила импорт: %1").arg(m_database.lastError().text()));
+        return false;
+    }
     beginResetModel();
     m_habits = std::move(habits);
     endResetModel();
-    save();
     qDebug() << "[PROJECT] данные привычек заменены:" << m_habits.size();
+    return true;
 }
 
 void HabitModel::insertSampleHabits()
