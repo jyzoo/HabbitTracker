@@ -4,8 +4,6 @@
 
 #include <QDir>
 #include <QFileDialog>
-#include <QFileInfo>
-#include <QFutureWatcher>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -13,27 +11,25 @@
 #include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
-#include <QSaveFile>
 #include <QStandardPaths>
 #include <QThread>
 #include <QVBoxLayout>
-#include <QtConcurrent/QtConcurrentRun>
 
 ParserPage::ParserPage(QWidget *parent) : QWidget(parent)
 {
     auto *root = new QVBoxLayout(this);
-    auto *intro = new QLabel(QStringLiteral("Разберите текстовый файл в рабочем потоке. Счётчик прогресса и кнопки остаются отзывчивыми; топ слов можно запросить прямо во время обработки."), this);
+    auto *intro = new QLabel(QStringLiteral("Анализируйте журнал событий HabitTracker или импортированную историю и текстовые заметки. Большие файлы разбираются в фоне; интерфейс остаётся отзывчивым."), this);
     intro->setWordWrap(true);
     root->addWidget(intro);
 
     auto *pathRow = new QHBoxLayout;
     m_path = new QLineEdit(this);
-    m_path->setPlaceholderText(QStringLiteral("Путь к текстовому файлу больше 10 МБ (или выберите тестовый)"));
+    m_path->setText(QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
+                        .filePath(QStringLiteral("activity.log")));
+    m_path->setPlaceholderText(QStringLiteral("Журнал HabitTracker или текстовый файл"));
     auto *browseButton = new QPushButton(QStringLiteral("Выбрать…"), this);
-    m_generate = new QPushButton(QStringLiteral("Создать тестовый файл 13 МБ"), this);
     pathRow->addWidget(m_path, 1);
     pathRow->addWidget(browseButton);
-    pathRow->addWidget(m_generate);
     root->addLayout(pathRow);
 
     m_progress = new QProgressBar(this);
@@ -82,22 +78,7 @@ ParserPage::ParserPage(QWidget *parent) : QWidget(parent)
     }, Qt::QueuedConnection);
     m_thread->start();
 
-    m_generator = new QFutureWatcher<QString>(this);
-    connect(m_generator, &QFutureWatcher<QString>::finished, this, [this] {
-        const QString result = m_generator->result();
-        m_generate->setEnabled(true);
-        if (result.startsWith(QStringLiteral("ERROR:"))) {
-            appendLog(QStringLiteral("[GEN] %1").arg(result.mid(6)));
-            m_status->setText(result.mid(6));
-            return;
-        }
-        m_path->setText(result);
-        appendLog(QStringLiteral("[GEN] готов тестовый файл: %1").arg(QFileInfo(result).size()));
-        m_status->setText(QStringLiteral("Тестовый файл готов: %1").arg(result));
-    });
-
     connect(browseButton, &QPushButton::clicked, this, &ParserPage::browse);
-    connect(m_generate, &QPushButton::clicked, this, &ParserPage::generateSample);
     connect(m_start, &QPushButton::clicked, this, &ParserPage::startParsing);
     connect(m_cancel, &QPushButton::clicked, this, [this] {
         if (m_parser)
@@ -113,8 +94,6 @@ void ParserPage::shutdown()
     if (m_shutdown || !m_thread)
         return;
     m_shutdown = true;
-    if (m_generator && m_generator->isRunning())
-        m_generator->waitForFinished();
     if (m_parser)
         m_parser->cancel();
     m_thread->quit();
@@ -128,40 +107,10 @@ void ParserPage::shutdown()
 void ParserPage::browse()
 {
     const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Выберите текстовый файл"),
-                                                       QDir::homePath(),
+                                                       QStandardPaths::writableLocation(QStandardPaths::AppDataLocation),
                                                        QStringLiteral("Текст/логи (*.txt *.log *.csv);;Все файлы (*)"));
     if (!path.isEmpty())
         m_path->setText(path);
-}
-
-void ParserPage::generateSample()
-{
-    if (m_generator->isRunning())
-        return;
-    const QString directory = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    const QString path = QDir(directory).filePath(QStringLiteral("sample_big.txt"));
-    QDir().mkpath(directory);
-    m_generate->setEnabled(false);
-    m_status->setText(QStringLiteral("Генерация файла в пуле потоков…"));
-    appendLog(QStringLiteral("[GEN] генерация тестового файла…"));
-    m_generator->setFuture(QtConcurrent::run([path] {
-        QSaveFile file(path);
-        if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
-            return QStringLiteral("ERROR:%1").arg(file.errorString());
-        const QByteArray chunk = QStringLiteral("Qt HabitTracker фоновые задачи и привычки. Поток считает частоту слов, а интерфейс продолжает отвечать.\n")
-                                     .toUtf8().repeated(640);
-        const qint64 target = 13 * 1024 * 1024;
-        while (file.pos() < target) {
-            if (file.write(chunk) != chunk.size()) {
-                const QString error = file.errorString();
-                file.cancelWriting();
-                return QStringLiteral("ERROR:%1").arg(error);
-            }
-        }
-        if (!file.commit())
-            return QStringLiteral("ERROR:%1").arg(file.errorString());
-        return path;
-    }));
 }
 
 void ParserPage::startParsing()
@@ -203,6 +152,5 @@ void ParserPage::setBusy(bool busy)
 {
     m_start->setEnabled(!busy);
     m_cancel->setEnabled(busy);
-    m_generate->setEnabled(!busy && !m_generator->isRunning());
     m_path->setEnabled(!busy);
 }

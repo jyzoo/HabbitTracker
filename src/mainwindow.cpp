@@ -33,6 +33,30 @@
 #include <QSizePolicy>
 #include <QTimeEdit>
 #include <QVBoxLayout>
+#include <QFile>
+#include <QDir>
+#include <QDateTime>
+#include <QTextStream>
+
+namespace {
+void appendActivity(const QString &entry)
+{
+    const QString directory = HabitModel::storageDirectory();
+    if (!QDir().mkpath(directory)) {
+        qWarning() << "[ACTIVITY] не удалось создать каталог журнала:" << directory;
+        return;
+    }
+    QFile file(QDir(directory).filePath(QStringLiteral("activity.log")));
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
+        qWarning() << "[ACTIVITY] не удалось записать журнал:" << file.errorString();
+        return;
+    }
+    QTextStream out(&file);
+    out.setEncoding(QStringConverter::Utf8);
+    out << QDateTime::currentDateTime().toString(Qt::ISODateWithMs)
+        << QStringLiteral(" — ") << entry << '\n';
+}
+}
 
 MainWindow::MainWindow(QWidget *parent) : QWidget(parent)
 {
@@ -340,7 +364,7 @@ void MainWindow::setupUi()
     m_fileManagerPage = new FileManagerPage(m_model, m_tabs);
     m_tabs->addTab(dashboard, QStringLiteral("Привычки"));
     m_tabs->addTab(m_statistics, QStringLiteral("Статистика"));
-    m_tabs->addTab(m_parserPage, QStringLiteral("Файловый поток (ЛР9)"));
+    m_tabs->addTab(m_parserPage, QStringLiteral("Анализ активности"));
     m_tabs->addTab(m_fileManagerPage, QStringLiteral("Данные"));
     m_tabs->setCurrentIndex(0);
 
@@ -400,6 +424,7 @@ void MainWindow::addHabit()
         return;
     }
     m_model->insertHabit(habit);
+    appendActivity(QStringLiteral("Создана привычка: %1").arg(habit.name));
     m_habitView->setCurrentIndex(m_proxyModel->mapFromSource(
         m_model->index(m_model->rowCount() - 1, 0)));
 }
@@ -420,6 +445,7 @@ void MainWindow::editSelectedHabit()
         return;
     }
     m_model->updateHabit(current.row(), changes);
+    appendActivity(QStringLiteral("Изменена привычка: %1").arg(changes.name));
 }
 
 void MainWindow::removeSelectedHabit()
@@ -427,6 +453,8 @@ void MainWindow::removeSelectedHabit()
     const QModelIndex current = sourceCurrentIndex();
     if (!current.isValid())
         return;
+    appendActivity(QStringLiteral("Удалена привычка: %1")
+                       .arg(m_model->habitAt(current.row()).name));
     m_model->removeRow(current.row());
 }
 
@@ -463,6 +491,8 @@ void MainWindow::markSelectedCompleted()
 {
     const QModelIndex current = sourceCurrentIndex();
     if (current.isValid()) {
+        appendActivity(QStringLiteral("Выполнена привычка: %1")
+                           .arg(m_model->habitAt(current.row()).name));
         m_model->setData(current, true, HabitModel::CompletedRole);
         showCompletionNotice();
     }
@@ -472,7 +502,11 @@ void MainWindow::undoSelectedCompletion()
 {
     const QModelIndex current = sourceCurrentIndex();
     if (current.isValid())
+    {
+        appendActivity(QStringLiteral("Отменено выполнение: %1")
+                           .arg(m_model->habitAt(current.row()).name));
         m_model->setData(current, false, HabitModel::CompletedRole);
+    }
 }
 
 void MainWindow::animateProgress(int target)
