@@ -15,7 +15,7 @@ SOURCES += \
     src/statisticswidget.cpp \
     src/digitfilter.cpp \
     src/fileparser.cpp \
-    src/parserpage.cpp \
+    src/activityanalysiswidget.cpp \
     src/filemanagerpage.cpp \
     src/mainwindow.cpp
 
@@ -31,8 +31,7 @@ HEADERS += \
     src/statisticswidget.h \
     src/digitfilter.h \
     src/fileparser.h \
-    src/parserpage.h \
+    src/activityanalysiswidget.h \
     src/filemanagerpage.h
 
-win32:CONFIG += console
-else:CONFIG += console
+CONFIG += console

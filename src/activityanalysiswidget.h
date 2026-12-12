@@ -1,5 +1,5 @@
-#ifndef PARSERPAGE_H
-#define PARSERPAGE_H
+#ifndef ACTIVITYANALYSISWIDGET_H
+#define ACTIVITYANALYSISWIDGET_H
 
 #include <QWidget>
 
@@ -11,12 +11,12 @@ class QProgressBar;
 class QPushButton;
 class QThread;
 
-class ParserPage : public QWidget
+class ActivityAnalysisWidget : public QWidget
 {
     Q_OBJECT
 public:
-    explicit ParserPage(QWidget *parent = nullptr);
-    ~ParserPage() override;
+    explicit ActivityAnalysisWidget(QWidget *parent = nullptr);
+    ~ActivityAnalysisWidget() override;
     void shutdown();
 
 private:
@@ -37,4 +37,4 @@ private:
     bool m_shutdown = false;
 };
 
-#endif // PARSERPAGE_H
+#endif // ACTIVITYANALYSISWIDGET_H

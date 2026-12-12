@@ -1,70 +1,78 @@
 #include "filemanagerpage.h"
 
-#include "habitmodel.h"
 #include "activityspinner.h"
+#include "habitmodel.h"
+#include "activityanalysiswidget.h"
 
 #include <QAction>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFileSystemModel>
 #include <QFileSystemWatcher>
-#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
+#include <QLineEdit>
 #include <QLabel>
 #include <QListWidget>
-#include <QLocale>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QPropertyAnimation>
 #include <QPushButton>
-#include <QSaveFile>
 #include <QSplitter>
-#include <QStandardPaths>
 #include <QStorageInfo>
+#include <QTabWidget>
 #include <QTextStream>
 #include <QTreeView>
 #include <QVBoxLayout>
-#include <QPropertyAnimation>
 #include <QEasingCurve>
 
 FileManagerPage::FileManagerPage(HabitModel *habits, QWidget *parent)
     : QWidget(parent), m_habits(habits)
 {
     auto *root = new QVBoxLayout(this);
-    auto *intro = new QLabel(QStringLiteral("Файловое дерево, метаданные, контекстные операции и обмен данными привычек в JSON, UTF-8 TSV и бинарном формате."), this);
-    intro->setWordWrap(true);
+    m_sections = new QTabWidget(this);
+    root->addWidget(m_sections);
+    auto *filesPage = new QWidget(m_sections);
+    auto *filesLayout = new QVBoxLayout(filesPage);
     auto *introRow = new QHBoxLayout;
+    auto *intro = new QLabel(QStringLiteral("Файлы HabitTracker, резервные копии и перенос данных."), filesPage);
     introRow->addWidget(intro, 1);
-    m_loading = new ActivitySpinner(this);
+    m_loading = new ActivitySpinner(filesPage);
     m_loading->hide();
     introRow->addWidget(m_loading);
-    root->addLayout(introRow);
+    filesLayout->addLayout(introRow);
 
-    auto *top = new QHBoxLayout;
-    auto *rootButton = new QPushButton(QStringLiteral("Корень…"), this);
-    auto *mkdirButton = new QPushButton(QStringLiteral("Создать папку…"), this);
-    auto *previewButton = new QPushButton(QStringLiteral("Просмотр текста"), this);
-    top->addWidget(rootButton);
-    top->addWidget(mkdirButton);
-    top->addWidget(previewButton);
-    top->addStretch();
-    root->addLayout(top);
+    auto *actions = new QHBoxLayout;
+    const auto button = [filesPage, actions](const QString &text, auto slot) {
+        auto *item = new QPushButton(text, filesPage);
+        actions->addWidget(item);
+        QObject::connect(item, &QPushButton::clicked, item, slot);
+        return item;
+    };
+    button(QStringLiteral("Создать резервную копию"), [this] { createBackup(); });
+    button(QStringLiteral("Импорт JSON…"), [this] { importJson(); });
+    button(QStringLiteral("Экспорт JSON…"), [this] { exportJson(); });
+    button(QStringLiteral("Импорт TSV…"), [this] { importText(); });
+    button(QStringLiteral("Экспорт TSV…"), [this] { exportText(); });
+    button(QStringLiteral("Импорт BIN…"), [this] { importBinary(); });
+    button(QStringLiteral("Экспорт BIN…"), [this] { exportBinary(); });
+    filesLayout->addLayout(actions);
 
-    m_status = new QLabel(this);
+    m_status = new QLabel(QStringLiteral("Каталог данных: %1").arg(HabitModel::storageDirectory()), filesPage);
     m_status->setWordWrap(true);
-    root->addWidget(m_status);
-    auto *splitter = new QSplitter(Qt::Horizontal, this);
+    filesLayout->addWidget(m_status);
+    auto *splitter = new QSplitter(Qt::Horizontal, filesPage);
     m_fileModel = new QFileSystemModel(this);
     m_fileModel->setFilter(QDir::AllEntries | QDir::NoDotAndDotDot);
-    m_fileModel->setReadOnly(false);
-    const QString home = QStandardPaths::writableLocation(QStandardPaths::HomeLocation);
-    const QString savedDirectory = m_habits->lastDirectory();
-    const QString initialRoot = !savedDirectory.isEmpty() && QDir(savedDirectory).exists()
-        ? savedDirectory : home;
+    m_fileModel->setReadOnly(true);
+    const QString storage = HabitModel::storageDirectory();
+    QDir().mkpath(storage);
+    QDir().mkpath(QDir(storage).filePath(QStringLiteral("backups")));
     m_loadingAnimation = new QPropertyAnimation(m_loading, "angle", this);
     m_loadingAnimation->setStartValue(0.0);
     m_loadingAnimation->setEndValue(360.0);
@@ -77,405 +85,267 @@ FileManagerPage::FileManagerPage(HabitModel *habits, QWidget *parent)
     });
     m_loading->show();
     m_loadingAnimation->start();
-    m_fileModel->setRootPath(initialRoot);
+    m_fileModel->setRootPath(storage);
+
     m_tree = new QTreeView(splitter);
     m_tree->setModel(m_fileModel);
-    m_tree->setRootIndex(m_fileModel->index(initialRoot));
-    m_tree->hideColumn(1);
-    m_tree->hideColumn(2);
-    m_tree->hideColumn(3);
-    m_tree->header()->setStretchLastSection(true);
+    m_tree->setRootIndex(m_fileModel->index(storage));
     m_tree->setContextMenuPolicy(Qt::CustomContextMenu);
+    m_tree->setColumnWidth(0, 250);
+    m_tree->setColumnWidth(1, 90);
+    m_tree->header()->setStretchLastSection(true);
     splitter->addWidget(m_tree);
 
-    auto *right = new QWidget(splitter);
-    auto *rightLayout = new QVBoxLayout(right);
-    rightLayout->setContentsMargins(8, 0, 0, 0);
-    rightLayout->addWidget(new QLabel(QStringLiteral("Свойства выбранного пути"), right));
-    m_meta = new QPlainTextEdit(right);
+    auto *details = new QWidget(splitter);
+    auto *detailsLayout = new QVBoxLayout(details);
+    detailsLayout->setContentsMargins(8, 0, 0, 0);
+    detailsLayout->addWidget(new QLabel(QStringLiteral("Свойства"), details));
+    m_meta = new QPlainTextEdit(details);
     m_meta->setReadOnly(true);
-    rightLayout->addWidget(m_meta, 2);
-    rightLayout->addWidget(new QLabel(QStringLiteral("Привычки в проекте"), right));
-    m_habitList = new QListWidget(right);
-    rightLayout->addWidget(m_habitList, 1);
-    splitter->addWidget(right);
+    m_meta->setMaximumHeight(145);
+    detailsLayout->addWidget(m_meta);
+    auto *previewButton = new QPushButton(QStringLiteral("Просмотреть выбранный текстовый файл"), details);
+    detailsLayout->addWidget(previewButton);
+    m_preview = new QPlainTextEdit(details);
+    m_preview->setReadOnly(true);
+    detailsLayout->addWidget(m_preview, 1);
+    detailsLayout->addWidget(new QLabel(QStringLiteral("Привычки в хранилище"), details));
+    m_habitList = new QListWidget(details);
+    detailsLayout->addWidget(m_habitList, 1);
+    splitter->addWidget(details);
     splitter->setStretchFactor(0, 2);
     splitter->setStretchFactor(1, 1);
-    root->addWidget(splitter, 1);
-
-    auto addRow = [root, this](std::initializer_list<QPair<QString, void (FileManagerPage::*)()>> actions) {
-        auto *row = new QHBoxLayout;
-        for (const auto &action : actions) {
-            auto *button = new QPushButton(action.first, this);
-            row->addWidget(button);
-            connect(button, &QPushButton::clicked, this, action.second);
-        }
-        row->addStretch();
-        root->addLayout(row);
-    };
-    addRow({{QStringLiteral("Сохранить JSON…"), &FileManagerPage::exportJson},
-            {QStringLiteral("Загрузить JSON…"), &FileManagerPage::importJson}});
-    addRow({{QStringLiteral("Экспорт TSV…"), &FileManagerPage::exportText},
-            {QStringLiteral("Импорт TSV…"), &FileManagerPage::importText}});
-    addRow({{QStringLiteral("Экспорт BIN…"), &FileManagerPage::exportBinary},
-            {QStringLiteral("Импорт BIN…"), &FileManagerPage::importBinary}});
+    filesLayout->addWidget(splitter, 1);
+    m_sections->addTab(filesPage, QStringLiteral("Файлы и копии"));
+    m_analysis = new ActivityAnalysisWidget(m_sections);
+    m_sections->addTab(m_analysis, QStringLiteral("Анализ журнала"));
 
     m_watcher = new QFileSystemWatcher(this);
-    connect(m_watcher, &QFileSystemWatcher::directoryChanged, this, [this](const QString &path) {
-        log(QStringLiteral("[WATCH] каталог изменён: %1").arg(path));
+    connect(m_watcher, &QFileSystemWatcher::directoryChanged, this, [this](const QString &) {
+        setStatus(QStringLiteral("Каталог данных изменён."));
         refreshMeta();
-        watchDirectory(path);
-        restoreFileWatch();
+        restoreWatch();
     });
-    connect(m_watcher, &QFileSystemWatcher::fileChanged, this, [this](const QString &path) {
-        log(QStringLiteral("[WATCH] файл изменён извне: %1").arg(path));
-        restoreFileWatch();
+    connect(m_watcher, &QFileSystemWatcher::fileChanged, this, [this](const QString &) {
+        setStatus(QStringLiteral("Файл данных изменён."));
+        restoreWatch();
     });
     connect(m_tree->selectionModel(), &QItemSelectionModel::currentChanged,
-            this, [this] { refreshMeta(); watchDirectory(currentPath()); });
+            this, &FileManagerPage::refreshMeta);
     connect(m_tree, &QTreeView::customContextMenuRequested,
             this, &FileManagerPage::showContextMenu);
-    connect(rootButton, &QPushButton::clicked, this, &FileManagerPage::chooseRoot);
-    connect(mkdirButton, &QPushButton::clicked, this, &FileManagerPage::makeDirectory);
-    connect(previewButton, &QPushButton::clicked, this, &FileManagerPage::previewText);
+    connect(previewButton, &QPushButton::clicked, this, &FileManagerPage::previewSelected);
     connect(m_habits, &QAbstractItemModel::dataChanged, this, &FileManagerPage::refreshHabits);
     connect(m_habits, &QAbstractItemModel::rowsInserted, this, &FileManagerPage::refreshHabits);
     connect(m_habits, &QAbstractItemModel::rowsRemoved, this, &FileManagerPage::refreshHabits);
     connect(m_habits, &QAbstractItemModel::modelReset, this, &FileManagerPage::refreshHabits);
-    watchDirectory(initialRoot);
-    restoreFileWatch();
+    restoreWatch();
     refreshHabits();
     refreshMeta();
-    log(QStringLiteral("[INIT] каталог данных: %1").arg(HabitModel::storageDirectory()));
 }
 
-void FileManagerPage::saveCurrentDirectory()
-{
-    m_habits->setLastDirectory(m_fileModel->rootPath());
-    m_habits->saveNow();
-}
+void FileManagerPage::shutdown() { if (m_analysis) m_analysis->shutdown(); }
 
 QString FileManagerPage::currentPath() const
 {
     const QModelIndex index = m_tree->currentIndex();
-    return index.isValid() ? m_fileModel->filePath(index) : m_fileModel->rootPath();
+    return index.isValid() ? m_fileModel->filePath(index) : HabitModel::storageDirectory();
 }
 
-void FileManagerPage::log(const QString &message)
+void FileManagerPage::setStatus(const QString &message)
 {
-    m_status->setText(message);
-    qDebug().noquote() << message;
+    if (m_status) m_status->setText(message);
 }
 
-void FileManagerPage::warn(const QString &message)
+void FileManagerPage::reportError(const QString &message)
 {
-    log(QStringLiteral("[ERROR] %1").arg(message));
-    QMessageBox::warning(this, QStringLiteral("Ошибка файловой операции"), message);
+    setStatus(message);
+    QMessageBox::warning(this, QStringLiteral("Данные HabitTracker"), message);
 }
 
 void FileManagerPage::refreshMeta()
 {
-    const QString path = currentPath();
-    if (path.isEmpty())
-        return;
-    const QFileInfo info(path);
-    QString text = QStringLiteral("Имя: %1\nПуть: %2\nТип: %3\nРазмер: %4\nИзменён: %5\nСоздан: %6\n")
-        .arg(info.fileName(), info.absoluteFilePath(),
-             info.isDir() ? QStringLiteral("каталог") : info.isSymLink() ? QStringLiteral("ссылка") : QStringLiteral("файл"),
-             QLocale().formattedDataSize(info.size()), info.lastModified().toString(Qt::ISODate),
-             info.birthTime().toString(Qt::ISODate));
-    text += QStringLiteral("Права: чтение %1, запись %2, исполнение %3\n")
-        .arg(info.isReadable() ? QStringLiteral("да") : QStringLiteral("нет"),
-             info.isWritable() ? QStringLiteral("да") : QStringLiteral("нет"),
-             info.isExecutable() ? QStringLiteral("да") : QStringLiteral("нет"));
-    if (info.isDir())
-        text += QStringLiteral("Элементов внутри: %1\n").arg(QDir(path).entryList(QDir::NoDotAndDotDot).size());
-    const QStorageInfo storage(info.isDir() ? path : info.absolutePath());
-    if (storage.isValid() && storage.isReady())
-        text += QStringLiteral("Том: %1, свободно: %2\n")
-            .arg(storage.displayName(), QLocale().formattedDataSize(storage.bytesAvailable()));
-    m_meta->setPlainText(text);
+    const QFileInfo info(currentPath());
+    const QStorageInfo storage(HabitModel::storageDirectory());
+    QStringList lines{QStringLiteral("Путь: %1").arg(info.absoluteFilePath()),
+                      QStringLiteral("Тип: %1").arg(info.isDir() ? QStringLiteral("каталог") : QStringLiteral("файл")),
+                      QStringLiteral("Размер: %1 байт").arg(info.isFile() ? info.size() : 0),
+                      QStringLiteral("Изменён: %1").arg(info.lastModified().toString(Qt::ISODate)),
+                      QStringLiteral("Доступен для чтения: %1").arg(info.isReadable() ? QStringLiteral("да") : QStringLiteral("нет")),
+                      QStringLiteral("Свободно в разделе данных: %1 МБ").arg(storage.bytesAvailable() / (1024 * 1024))};
+    m_meta->setPlainText(lines.join(QLatin1Char('\n')));
 }
 
 void FileManagerPage::refreshHabits()
 {
     m_habitList->clear();
     for (int row = 0; row < m_habits->rowCount(); ++row)
-        m_habitList->addItem(m_habits->index(row, 0).data().toString());
+        m_habitList->addItem(QStringLiteral("%1 — серия %2 дн.")
+            .arg(m_habits->data(m_habits->index(row, 0)).toString())
+            .arg(m_habits->data(m_habits->index(row, 0), HabitModel::StreakRole).toInt()));
 }
 
-void FileManagerPage::watchDirectory(const QString &path)
+void FileManagerPage::restoreWatch()
 {
-    const QFileInfo info(path);
-    const QString directory = info.isDir() ? info.absoluteFilePath() : info.absolutePath();
-    if (directory.isEmpty() || !QDir(directory).exists() || directory == m_watchedDirectory)
-        return;
-    if (!m_watchedDirectory.isEmpty() && m_watcher->directories().contains(m_watchedDirectory))
-        m_watcher->removePath(m_watchedDirectory);
-    if (m_watcher->addPath(directory)) {
-        m_watchedDirectory = directory;
-        log(QStringLiteral("[WATCH] наблюдается каталог: %1").arg(directory));
-    }
-}
-
-void FileManagerPage::restoreFileWatch()
-{
-    const QString path = HabitModel::defaultJsonPath();
-    if (QFileInfo::exists(path) && !m_watcher->files().contains(path))
-        m_watcher->addPath(path);
+    const QStringList oldDirs = m_watcher->directories();
+    const QStringList oldFiles = m_watcher->files();
+    if (!oldDirs.isEmpty()) m_watcher->removePaths(oldDirs);
+    if (!oldFiles.isEmpty()) m_watcher->removePaths(oldFiles);
+    const QString storage = HabitModel::storageDirectory();
+    QStringList dirs{storage, QDir(storage).filePath(QStringLiteral("backups"))};
+    for (const QString &path : dirs) if (QDir(path).exists()) m_watcher->addPath(path);
+    const QString json = HabitModel::defaultJsonPath();
+    if (QFileInfo::exists(json)) m_watcher->addPath(json);
+    const QString activity = QDir(storage).filePath(QStringLiteral("activity.log"));
+    if (QFileInfo::exists(activity)) m_watcher->addPath(activity);
 }
 
 void FileManagerPage::showContextMenu(const QPoint &position)
 {
     const QModelIndex index = m_tree->indexAt(position);
-    if (index.isValid())
-        m_tree->setCurrentIndex(index);
+    if (!index.isValid()) return;
+    m_tree->setCurrentIndex(index);
+    const QFileInfo info(m_fileModel->filePath(index));
+    const QString backups = QDir(HabitModel::storageDirectory()).filePath(QStringLiteral("backups"));
+    const QString relative = QDir::cleanPath(QDir(backups).relativeFilePath(info.absoluteFilePath()));
+    const bool isBackupFile = info.isFile() && relative != QStringLiteral("..")
+        && !relative.startsWith(QStringLiteral("../")) && !relative.startsWith(QStringLiteral("..\\"))
+        && !relative.contains(QLatin1Char('/')) && !relative.contains(QLatin1Char('\\'))
+        && !QDir::isAbsolutePath(relative);
     QMenu menu(this);
-    QAction *copy = menu.addAction(QStringLiteral("Копировать…"));
-    QAction *rename = menu.addAction(QStringLiteral("Переименовать…"));
-    QAction *remove = menu.addAction(QStringLiteral("Удалить"));
-    menu.addSeparator();
-    QAction *mkdir = menu.addAction(QStringLiteral("Создать папку…"));
-    QAction *properties = menu.addAction(QStringLiteral("Свойства"));
-    copy->setEnabled(index.isValid());
-    rename->setEnabled(index.isValid());
-    remove->setEnabled(index.isValid());
+    QAction *copy = menu.addAction(QStringLiteral("Копировать в резервные копии"));
+    copy->setEnabled(info.isFile());
+    QAction *rename = menu.addAction(QStringLiteral("Переименовать копию…"));
+    rename->setEnabled(isBackupFile);
+    QAction *remove = menu.addAction(QStringLiteral("Удалить копию"));
+    remove->setEnabled(isBackupFile);
     QAction *chosen = menu.exec(m_tree->viewport()->mapToGlobal(position));
-    if (chosen == copy) copySelected();
-    else if (chosen == rename) renameSelected();
-    else if (chosen == remove) deleteSelected();
-    else if (chosen == mkdir) makeDirectory();
-    else if (chosen == properties) refreshMeta();
+    if (chosen == copy) copySelectedToBackups();
+    else if (chosen == rename) renameBackup();
+    else if (chosen == remove) deleteBackup();
 }
 
-void FileManagerPage::chooseRoot()
+void FileManagerPage::createBackup()
 {
-    const QString dir = QFileDialog::getExistingDirectory(this, QStringLiteral("Выберите корневой каталог"),
-                                                           m_fileModel->rootPath());
-    if (dir.isEmpty())
-        return;
-    m_fileModel->setRootPath(dir);
-    m_tree->setRootIndex(m_fileModel->index(dir));
-    m_habits->setLastDirectory(dir);
-    m_habits->saveNow();
-    watchDirectory(dir);
-    log(QStringLiteral("[TREE] корень изменён: %1").arg(dir));
+    const QString source = HabitModel::defaultJsonPath();
+    if (!QFileInfo::exists(source)) { reportError(QStringLiteral("Файл данных ещё не создан.")); return; }
+    const QString backups = QDir(HabitModel::storageDirectory()).filePath(QStringLiteral("backups"));
+    if (!QDir().mkpath(backups)) { reportError(QStringLiteral("Не удалось создать каталог резервных копий.")); return; }
+    const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss-zzz"));
+    const QString destination = QDir(backups).filePath(QStringLiteral("habits-%1.json").arg(stamp));
+    if (!QFile::copy(source, destination)) { reportError(QStringLiteral("Не удалось скопировать habits.json. Проверьте права доступа.")); return; }
+    setStatus(QStringLiteral("Резервная копия создана: %1").arg(QFileInfo(destination).fileName()));
+    restoreWatch();
 }
 
-void FileManagerPage::makeDirectory()
+void FileManagerPage::copySelectedToBackups()
 {
-    const QFileInfo info(currentPath());
-    const QString base = info.isDir() ? info.absoluteFilePath() : info.absolutePath();
-    bool ok = false;
-    const QString name = QInputDialog::getText(this, QStringLiteral("Новая папка"),
-                                               QStringLiteral("Имя каталога:"), QLineEdit::Normal, {}, &ok).trimmed();
-    if (!ok || name.isEmpty())
-        return;
-    if (QFileInfo(name).fileName() != name || name == QStringLiteral(".") || name == QStringLiteral("..")) {
-        warn(QStringLiteral("Введите только имя новой папки."));
-        return;
+    const QFileInfo source(currentPath());
+    if (!source.isFile()) return;
+    const QString backups = QDir(HabitModel::storageDirectory()).filePath(QStringLiteral("backups"));
+    const QString target = QDir(backups).filePath(source.fileName());
+    if (QFileInfo::exists(target) || !QFile::copy(source.absoluteFilePath(), target)) {
+        reportError(QStringLiteral("Копирование не выполнено: файл уже существует или нет доступа.")); return;
     }
-    QDir dir(base);
-    if (dir.exists(name)) {
-        warn(QStringLiteral("Каталог уже существует: %1").arg(name));
-        return;
-    }
-    if (!dir.mkdir(name)) {
-        warn(QStringLiteral("Не удалось создать каталог (права или путь)."));
-        return;
-    }
-    log(QStringLiteral("[MKDIR] создан каталог: %1").arg(dir.filePath(name)));
+    setStatus(QStringLiteral("Файл скопирован в резервные копии: %1").arg(QFileInfo(target).fileName()));
+    restoreWatch();
 }
 
-void FileManagerPage::previewText()
-{
-    const QString path = currentPath();
-    if (!QFileInfo(path).isFile()) {
-        warn(QStringLiteral("Выберите текстовый файл."));
-        return;
-    }
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        warn(QStringLiteral("Не удалось открыть файл: %1").arg(file.errorString()));
-        return;
-    }
-    QTextStream in(&file);
-    in.setEncoding(QStringConverter::Utf8);
-    QString text = QStringLiteral("Просмотр первых 100 строк: %1\n\n").arg(path);
-    int lines = 0;
-    while (!in.atEnd() && lines < 100) {
-        text += in.readLine() + QLatin1Char('\n');
-        ++lines;
-    }
-    m_meta->setPlainText(text);
-    log(QStringLiteral("[TEXT] прочитано строк: %1").arg(lines));
-}
-
-void FileManagerPage::copySelected()
-{
-    const QString source = currentPath();
-    const QFileInfo info(source);
-    if (!info.isFile()) {
-        warn(info.isDir() ? QStringLiteral("Копирование каталогов не поддерживается.")
-                          : QStringLiteral("Файл не найден."));
-        return;
-    }
-    const QString target = QFileDialog::getSaveFileName(this, QStringLiteral("Куда скопировать"),
-                                                         QDir::home().filePath(info.fileName()));
-    if (target.isEmpty())
-        return;
-    if (QFileInfo(target).absoluteFilePath() == info.absoluteFilePath())
-        return;
-    const QStorageInfo storage(QFileInfo(target).absolutePath());
-    if (storage.isValid() && storage.bytesAvailable() < info.size()) {
-        warn(QStringLiteral("На диске назначения недостаточно места."));
-        return;
-    }
-    if (QFileInfo::exists(target)
-        && QMessageBox::question(this, QStringLiteral("Перезапись"),
-                                 QStringLiteral("Файл уже существует. Перезаписать?")) != QMessageBox::Yes)
-        return;
-    QFile input(source);
-    QSaveFile output(target);
-    if (!input.open(QIODevice::ReadOnly) || !output.open(QIODevice::WriteOnly)) {
-        warn(QStringLiteral("Не удалось открыть копируемый файл: %1").arg(input.errorString()));
-        return;
-    }
-    QByteArray buffer(64 * 1024, Qt::Uninitialized);
-    while (!input.atEnd()) {
-        const qint64 read = input.read(buffer.data(), buffer.size());
-        if (read < 0 || output.write(buffer.constData(), read) != read) {
-            const QString error = read < 0 ? input.errorString() : output.errorString();
-            output.cancelWriting();
-            warn(QStringLiteral("Копирование не удалось: %1").arg(error));
-            return;
-        }
-    }
-    if (!output.commit()) {
-        warn(QStringLiteral("Копирование не удалось: %1").arg(output.errorString()));
-        return;
-    }
-    log(QStringLiteral("[COPY] %1 -> %2").arg(source, target));
-}
-
-void FileManagerPage::renameSelected()
+void FileManagerPage::renameBackup()
 {
     const QFileInfo info(currentPath());
-    if (!info.exists()) {
-        warn(QStringLiteral("Объект не найден."));
-        return;
-    }
+    const QString backups = QDir(HabitModel::storageDirectory()).filePath(QStringLiteral("backups"));
+    const QString relative = QDir::cleanPath(QDir(backups).relativeFilePath(info.absoluteFilePath()));
+    if (!info.isFile() || relative == QStringLiteral("..") || relative.startsWith(QStringLiteral("../"))
+        || relative.startsWith(QStringLiteral("..\\")) || relative.contains(QLatin1Char('/'))
+        || relative.contains(QLatin1Char('\\'))) return;
     bool ok = false;
-    const QString name = QInputDialog::getText(this, QStringLiteral("Переименование"),
-                                               QStringLiteral("Новое имя:"), QLineEdit::Normal,
-                                               info.fileName(), &ok).trimmed();
-    if (!ok || name.isEmpty() || name == info.fileName())
-        return;
-    if (QFileInfo(name).fileName() != name || name == QStringLiteral(".") || name == QStringLiteral("..")) {
-        warn(QStringLiteral("Введите только новое имя без пути."));
-        return;
-    }
-    const QString target = info.dir().filePath(name);
-    if (QFileInfo::exists(target)) {
-        warn(QStringLiteral("Имя уже занято: %1").arg(target));
-        return;
-    }
-    if (!QFile::rename(info.absoluteFilePath(), target)) {
-        warn(QStringLiteral("Переименование не удалось (права или файл занят)."));
-        return;
-    }
-    log(QStringLiteral("[RENAME] %1 -> %2").arg(info.absoluteFilePath(), target));
+    const QString name = QInputDialog::getText(this, QStringLiteral("Переименовать копию"),
+        QStringLiteral("Новое имя файла:"), QLineEdit::Normal, info.fileName(), &ok).trimmed();
+    if (!ok || name.isEmpty() || name.contains(QLatin1Char('/')) || name.contains(QLatin1Char('\\'))) return;
+    if (!QDir(backups).rename(info.fileName(), name)) { reportError(QStringLiteral("Не удалось переименовать файл резервной копии.")); return; }
+    setStatus(QStringLiteral("Резервная копия переименована."));
+    restoreWatch();
 }
 
-void FileManagerPage::deleteSelected()
+void FileManagerPage::deleteBackup()
 {
-    const QString path = currentPath();
-    const QFileInfo info(path);
-    if (!info.exists()) {
-        warn(QStringLiteral("Объект не найден."));
-        return;
+    const QFileInfo info(currentPath());
+    const QString backups = QDir(HabitModel::storageDirectory()).filePath(QStringLiteral("backups"));
+    const QString relative = QDir::cleanPath(QDir(backups).relativeFilePath(info.absoluteFilePath()));
+    if (!info.isFile() || relative == QStringLiteral("..") || relative.startsWith(QStringLiteral("../"))
+        || relative.startsWith(QStringLiteral("..\\")) || relative.contains(QLatin1Char('/'))
+        || relative.contains(QLatin1Char('\\'))) return;
+    if (QMessageBox::question(this, QStringLiteral("Удалить копию?"), info.fileName()) != QMessageBox::Yes) return;
+    if (!QFile::remove(info.absoluteFilePath())) { reportError(QStringLiteral("Не удалось удалить копию.")); return; }
+    setStatus(QStringLiteral("Резервная копия удалена."));
+    restoreWatch();
+}
+
+void FileManagerPage::previewSelected()
+{
+    QFile file(currentPath());
+    const QFileInfo info(file.fileName());
+    if (!info.isFile() || info.size() > 1024 * 1024) {
+        reportError(QStringLiteral("Предпросмотр доступен для файлов до 1 МБ.")); return;
     }
-    const QString question = info.isDir()
-        ? QStringLiteral("Удалить каталог со всем содержимым?\n%1").arg(path)
-        : QStringLiteral("Удалить файл?\n%1").arg(path);
-    if (QMessageBox::question(this, QStringLiteral("Подтверждение удаления"), question)
-        != QMessageBox::Yes)
-        return;
-    const bool removed = info.isDir() ? QDir(path).removeRecursively() : QFile::remove(path);
-    if (!removed) {
-        warn(QStringLiteral("Не удалось удалить объект (проверьте права доступа и занятость файла)."));
-        return;
-    }
-    log(QStringLiteral("[DELETE] удалено: %1").arg(path));
-    refreshMeta();
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) { reportError(file.errorString()); return; }
+    QTextStream in(&file); in.setEncoding(QStringConverter::Utf8);
+    m_preview->setPlainText(in.readAll());
 }
 
 void FileManagerPage::exportJson()
 {
-    const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Сохранить JSON"),
+    const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Экспорт данных JSON"),
         HabitModel::defaultJsonPath(), QStringLiteral("JSON (*.json)"));
     if (path.isEmpty()) return;
     QString error;
-    if (!m_habits->saveJson(path, &error)) { warn(error); return; }
-    restoreFileWatch();
-    log(QStringLiteral("[PROJECT] JSON сохранён: %1").arg(path));
+    if (!m_habits->saveJson(path, &error)) { reportError(error); return; }
+    setStatus(QStringLiteral("Данные экспортированы: %1").arg(path)); restoreWatch();
 }
 
 void FileManagerPage::importJson()
 {
-    const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Загрузить JSON"),
+    const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Импорт данных JSON"),
         HabitModel::storageDirectory(), QStringLiteral("JSON (*.json)"));
     if (path.isEmpty()) return;
     QString error;
-    if (!m_habits->loadJson(path, &error)) { warn(error); return; }
-    const QString savedDirectory = m_habits->lastDirectory();
-    if (!savedDirectory.isEmpty() && QDir(savedDirectory).exists()) {
-        m_fileModel->setRootPath(savedDirectory);
-        m_tree->setRootIndex(m_fileModel->index(savedDirectory));
-        watchDirectory(savedDirectory);
-    }
-    log(QStringLiteral("[PROJECT] JSON загружен: %1").arg(path));
-    restoreFileWatch();
+    if (!m_habits->loadJson(path, &error)) { reportError(error); return; }
+    setStatus(QStringLiteral("Привычки загружены из %1").arg(path)); restoreWatch();
 }
 
 void FileManagerPage::exportText()
 {
-    const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Экспорт привычек в TSV"),
-        QDir(HabitModel::storageDirectory()).filePath(QStringLiteral("habits.tsv")),
-        QStringLiteral("Текст TSV (*.txt *.tsv)"));
+    const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Экспорт привычек TSV"),
+        QDir(HabitModel::storageDirectory()).filePath(QStringLiteral("habits.tsv")), QStringLiteral("TSV (*.tsv *.txt)"));
     if (path.isEmpty()) return;
-    QString error;
-    if (!m_habits->exportText(path, &error)) { warn(error); return; }
-    log(QStringLiteral("[TEXT] экспорт выполнен: %1").arg(path));
+    QString error; if (!m_habits->exportText(path, &error)) { reportError(error); return; }
+    setStatus(QStringLiteral("TSV экспортирован: %1").arg(path));
 }
 
 void FileManagerPage::importText()
 {
-    const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Импорт привычек из TSV"),
-        HabitModel::storageDirectory(), QStringLiteral("Текст TSV (*.txt *.tsv)"));
+    const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Импорт привычек TSV"),
+        HabitModel::storageDirectory(), QStringLiteral("TSV (*.tsv *.txt)"));
     if (path.isEmpty()) return;
-    QString error;
-    if (!m_habits->importText(path, &error)) { warn(error); return; }
-    log(QStringLiteral("[TEXT] импортирован файл: %1").arg(path));
+    QString error; if (!m_habits->importText(path, &error)) { reportError(error); return; }
+    setStatus(QStringLiteral("Привычки импортированы из TSV."));
 }
 
 void FileManagerPage::exportBinary()
 {
-    const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Экспорт бинарного файла"),
-        QDir(HabitModel::storageDirectory()).filePath(QStringLiteral("habits.hbt")),
-        QStringLiteral("HabitTracker Binary (*.hbt)"));
+    const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Экспорт привычек BIN"),
+        QDir(HabitModel::storageDirectory()).filePath(QStringLiteral("habits.hbt")), QStringLiteral("HabitTracker (*.hbt)"));
     if (path.isEmpty()) return;
-    QString error;
-    if (!m_habits->exportBinary(path, &error)) { warn(error); return; }
-    log(QStringLiteral("[BINARY] экспорт выполнен: %1").arg(path));
+    QString error; if (!m_habits->exportBinary(path, &error)) { reportError(error); return; }
+    setStatus(QStringLiteral("Бинарная копия экспортирована."));
 }
 
 void FileManagerPage::importBinary()
 {
-    const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Импорт бинарного файла"),
-        HabitModel::storageDirectory(), QStringLiteral("HabitTracker Binary (*.hbt);;Все файлы (*)"));
+    const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Импорт привычек BIN"),
+        HabitModel::storageDirectory(), QStringLiteral("HabitTracker (*.hbt)"));
     if (path.isEmpty()) return;
-    QString error;
-    if (!m_habits->importBinary(path, &error)) { warn(error); return; }
-    log(QStringLiteral("[BINARY] импортирован файл: %1").arg(path));
+    QString error; if (!m_habits->importBinary(path, &error)) { reportError(error); return; }
+    setStatus(QStringLiteral("Привычки импортированы из бинарного файла."));
 }

@@ -26,7 +26,6 @@ class QTabWidget;
 class QLineEdit;
 class QSortFilterProxyModel;
 class StatisticsWidget;
-class ParserPage;
 class FileManagerPage;
 class HotkeyFilter;
 class QGraphicsOpacityEffect;
@@ -58,7 +57,7 @@ private:
     void moveDemoWidget();
     void deleteDemoPanel();
     void animateProgress(int target);
-    void showCompletionNotice();
+    void showCompletionNotice(bool completed);
     QModelIndex sourceCurrentIndex() const;
 
     HabitModel *m_model = nullptr;
@@ -66,7 +65,6 @@ private:
     QTabWidget *m_tabs = nullptr;
     QLineEdit *m_searchEdit = nullptr;
     StatisticsWidget *m_statistics = nullptr;
-    ParserPage *m_parserPage = nullptr;
     FileManagerPage *m_fileManagerPage = nullptr;
     HotkeyFilter *m_hotkeyFilter = nullptr;
     QListView *m_habitView = nullptr;

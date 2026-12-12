@@ -50,8 +50,6 @@ public:
     bool importBinary(const QString &path, QString *error = nullptr);
     static QString storageDirectory();
     static QString defaultJsonPath();
-    QString lastDirectory() const { return m_lastDirectory; }
-    void setLastDirectory(const QString &path) { m_lastDirectory = path; }
 
 private:
     void load();
@@ -62,7 +60,6 @@ private:
 
     QVector<Habit> m_habits;
     QDate m_currentDate = QDate::currentDate();
-    QString m_lastDirectory;
 };
 
 #endif // HABITMODEL_H

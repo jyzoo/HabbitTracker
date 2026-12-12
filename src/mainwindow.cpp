@@ -4,7 +4,6 @@
 #include "habitdialog.h"
 #include "digitfilter.h"
 #include "statisticswidget.h"
-#include "parserpage.h"
 #include "filemanagerpage.h"
 #include "widgets.h"
 
@@ -37,6 +36,7 @@
 #include <QDir>
 #include <QDateTime>
 #include <QTextStream>
+#include <QTimer>
 
 namespace {
 void appendActivity(const QString &entry)
@@ -152,12 +152,10 @@ void MainWindow::closeEvent(QCloseEvent *event)
         event->ignore();
         return;
     }
-    if (m_fileManagerPage)
-        m_fileManagerPage->saveCurrentDirectory();
-    else if (m_model)
+    if (m_model)
         m_model->saveNow();
-    if (m_parserPage)
-        m_parserPage->shutdown();
+    if (m_fileManagerPage)
+        m_fileManagerPage->shutdown();
     event->accept();
 }
 
@@ -360,11 +358,9 @@ void MainWindow::setupUi()
     dashboardLayout->addLayout(m_demoRowLayout);
 
     m_statistics = new StatisticsWidget(m_model, m_tabs);
-    m_parserPage = new ParserPage(m_tabs);
     m_fileManagerPage = new FileManagerPage(m_model, m_tabs);
     m_tabs->addTab(dashboard, QStringLiteral("Привычки"));
     m_tabs->addTab(m_statistics, QStringLiteral("Статистика"));
-    m_tabs->addTab(m_parserPage, QStringLiteral("Анализ активности"));
     m_tabs->addTab(m_fileManagerPage, QStringLiteral("Данные"));
     m_tabs->setCurrentIndex(0);
 
@@ -494,18 +490,18 @@ void MainWindow::markSelectedCompleted()
         appendActivity(QStringLiteral("Выполнена привычка: %1")
                            .arg(m_model->habitAt(current.row()).name));
         m_model->setData(current, true, HabitModel::CompletedRole);
-        showCompletionNotice();
+        showCompletionNotice(true);
     }
 }
 
 void MainWindow::undoSelectedCompletion()
 {
     const QModelIndex current = sourceCurrentIndex();
-    if (current.isValid())
-    {
+    if (current.isValid()) {
         appendActivity(QStringLiteral("Отменено выполнение: %1")
                            .arg(m_model->habitAt(current.row()).name));
         m_model->setData(current, false, HabitModel::CompletedRole);
+        showCompletionNotice(false);
     }
 }
 
@@ -519,9 +515,11 @@ void MainWindow::animateProgress(int target)
     animation->start(QAbstractAnimation::DeleteWhenStopped);
 }
 
-void MainWindow::showCompletionNotice()
+void MainWindow::showCompletionNotice(bool completed)
 {
-    m_reminderStatus->setText(QStringLiteral("Привычка отмечена — прогресс обновлён"));
+    const QString notice = completed ? QStringLiteral("Привычка отмечена — прогресс обновлён")
+                                     : QStringLiteral("Отметка выполнения отменена");
+    m_reminderStatus->setText(notice);
     auto *fade = new QPropertyAnimation(m_noticeOpacity, "opacity");
     fade->setDuration(180);
     fade->setStartValue(0.25);
@@ -543,6 +541,11 @@ void MainWindow::showCompletionNotice()
     sequence->addAnimation(pause);
     sequence->addAnimation(hide);
     sequence->start(QAbstractAnimation::DeleteWhenStopped);
+    QTimer::singleShot(1600, this, [this, notice] {
+        if (m_reminderStatus->text() != notice) return;
+        m_reminderStatus->setText(m_reminderCheck->isChecked()
+            ? QStringLiteral("Напоминание запланировано") : QStringLiteral("Напоминания выключены"));
+    });
 }
 
 QModelIndex MainWindow::sourceCurrentIndex() const

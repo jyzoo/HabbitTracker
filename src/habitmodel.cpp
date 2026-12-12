@@ -353,7 +353,6 @@ bool HabitModel::saveJson(const QString &path, QString *error) const
         habits.append(toJson(habit));
     QJsonObject root{{QStringLiteral("format"), QStringLiteral("HabitTracker")},
                      {QStringLiteral("version"), 1},
-                     {QStringLiteral("lastDirectory"), m_lastDirectory},
                      {QStringLiteral("habits"), habits}};
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly)) {
@@ -393,7 +392,6 @@ bool HabitModel::loadJson(const QString &path, QString *error)
         setError(error, QStringLiteral("Файл имеет неизвестный формат или версию."));
         return false;
     }
-    m_lastDirectory = root.value(QStringLiteral("lastDirectory")).toString();
     QVector<Habit> loaded;
     const QJsonArray entries = root.value(QStringLiteral("habits")).toArray();
     if (entries.size() > 100000) {

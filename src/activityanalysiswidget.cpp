@@ -1,4 +1,4 @@
-#include "parserpage.h"
+#include "activityanalysiswidget.h"
 
 #include "fileparser.h"
 
@@ -15,7 +15,7 @@
 #include <QThread>
 #include <QVBoxLayout>
 
-ParserPage::ParserPage(QWidget *parent) : QWidget(parent)
+ActivityAnalysisWidget::ActivityAnalysisWidget(QWidget *parent) : QWidget(parent)
 {
     auto *root = new QVBoxLayout(this);
     auto *intro = new QLabel(QStringLiteral("Анализируйте журнал событий HabitTracker или импортированную историю и текстовые заметки. Большие файлы разбираются в фоне; интерфейс остаётся отзывчивым."), this);
@@ -78,18 +78,18 @@ ParserPage::ParserPage(QWidget *parent) : QWidget(parent)
     }, Qt::QueuedConnection);
     m_thread->start();
 
-    connect(browseButton, &QPushButton::clicked, this, &ParserPage::browse);
-    connect(m_start, &QPushButton::clicked, this, &ParserPage::startParsing);
+    connect(browseButton, &QPushButton::clicked, this, &ActivityAnalysisWidget::browse);
+    connect(m_start, &QPushButton::clicked, this, &ActivityAnalysisWidget::startParsing);
     connect(m_cancel, &QPushButton::clicked, this, [this] {
         if (m_parser)
             m_parser->cancel();
     });
-    connect(m_snapshot, &QPushButton::clicked, this, &ParserPage::showSnapshot);
+    connect(m_snapshot, &QPushButton::clicked, this, &ActivityAnalysisWidget::showSnapshot);
 }
 
-ParserPage::~ParserPage() { shutdown(); }
+ActivityAnalysisWidget::~ActivityAnalysisWidget() { shutdown(); }
 
-void ParserPage::shutdown()
+void ActivityAnalysisWidget::shutdown()
 {
     if (m_shutdown || !m_thread)
         return;
@@ -104,7 +104,7 @@ void ParserPage::shutdown()
     appendLog(QStringLiteral("[SHUTDOWN] поток завершён корректно"));
 }
 
-void ParserPage::browse()
+void ActivityAnalysisWidget::browse()
 {
     const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Выберите текстовый файл"),
                                                        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation),
@@ -113,11 +113,11 @@ void ParserPage::browse()
         m_path->setText(path);
 }
 
-void ParserPage::startParsing()
+void ActivityAnalysisWidget::startParsing()
 {
     const QString path = m_path->text().trimmed();
     if (path.isEmpty()) {
-        m_status->setText(QStringLiteral("Укажите файл или создайте тестовый."));
+        m_status->setText(QStringLiteral("Укажите журнал HabitTracker или выберите файл истории."));
         return;
     }
     setBusy(true);
@@ -128,7 +128,7 @@ void ParserPage::startParsing()
                               Q_ARG(QString, path));
 }
 
-void ParserPage::showSnapshot()
+void ActivityAnalysisWidget::showSnapshot()
 {
     if (!m_parser)
         return;
@@ -141,14 +141,14 @@ void ParserPage::showSnapshot()
                                       : lines.join(QStringLiteral(" | ")));
 }
 
-void ParserPage::appendLog(const QString &message)
+void ActivityAnalysisWidget::appendLog(const QString &message)
 {
     if (m_log)
         m_log->appendPlainText(message);
     qDebug().noquote() << message;
 }
 
-void ParserPage::setBusy(bool busy)
+void ActivityAnalysisWidget::setBusy(bool busy)
 {
     m_start->setEnabled(!busy);
     m_cancel->setEnabled(busy);
