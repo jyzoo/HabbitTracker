@@ -66,6 +66,34 @@ FileManagerPage::FileManagerPage(HabitModel *habits, QWidget *parent)
     button(QStringLiteral("Импорт BIN…"), [this] { importBinary(); });
     button(QStringLiteral("Экспорт BIN…"), [this] { exportBinary(); });
     filesLayout->addLayout(actions);
+    auto *structuredRow = new QHBoxLayout;
+    auto *exportXmlButton = new QPushButton(QStringLiteral("Экспорт XML…"), filesPage);
+    auto *importXmlButton = new QPushButton(QStringLiteral("Импорт XML…"), filesPage);
+    auto *exportCsvButton = new QPushButton(QStringLiteral("Экспорт CSV…"), filesPage);
+    auto *importCsvButton = new QPushButton(QStringLiteral("Импорт CSV…"), filesPage);
+    structuredRow->addWidget(exportXmlButton); structuredRow->addWidget(importXmlButton);
+    structuredRow->addWidget(exportCsvButton); structuredRow->addWidget(importCsvButton);
+    filesLayout->addLayout(structuredRow);
+    connect(exportXmlButton, &QPushButton::clicked, this, [this] {
+        const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Экспорт XML"), HabitModel::storageDirectory(), QStringLiteral("XML (*.xml)"));
+        if (path.isEmpty()) return; QString error;
+        if (!m_habits->exportXml(path, &error)) reportError(error); else setStatus(QStringLiteral("XML экспортирован: %1").arg(path));
+    });
+    connect(importXmlButton, &QPushButton::clicked, this, [this] {
+        const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Импорт XML"), HabitModel::storageDirectory(), QStringLiteral("XML (*.xml)"));
+        if (path.isEmpty()) return; QString error;
+        if (!m_habits->importXml(path, &error)) reportError(error); else setStatus(QStringLiteral("XML импортирован."));
+    });
+    connect(exportCsvButton, &QPushButton::clicked, this, [this] {
+        const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Экспорт CSV"), HabitModel::storageDirectory(), QStringLiteral("CSV (*.csv)"));
+        if (path.isEmpty()) return; QString error;
+        if (!m_habits->exportCsv(path, &error)) reportError(error); else setStatus(QStringLiteral("CSV экспортирован: %1").arg(path));
+    });
+    connect(importCsvButton, &QPushButton::clicked, this, [this] {
+        const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Импорт CSV"), HabitModel::storageDirectory(), QStringLiteral("CSV (*.csv)"));
+        if (path.isEmpty()) return; QString error;
+        if (!m_habits->importCsv(path, &error)) reportError(error); else setStatus(QStringLiteral("CSV импортирован."));
+    });
     auto *networkRow = new QHBoxLayout;
     auto *discoverButton = new QPushButton(QStringLiteral("Найти устройства в локальной сети"), filesPage);
     auto *udpStatus = new QLabel(QStringLiteral("UDP ещё не запускался"), filesPage);

@@ -50,6 +50,10 @@ public:
     bool importText(const QString &path, QString *error = nullptr);
     bool exportBinary(const QString &path, QString *error = nullptr) const;
     bool importBinary(const QString &path, QString *error = nullptr);
+    bool exportXml(const QString &path, QString *error = nullptr) const;
+    bool importXml(const QString &path, QString *error = nullptr);
+    bool exportCsv(const QString &path, QString *error = nullptr) const;
+    bool importCsv(const QString &path, QString *error = nullptr);
     static QString storageDirectory();
     static QString defaultJsonPath();
     QSqlDatabase database() const { return m_database; }

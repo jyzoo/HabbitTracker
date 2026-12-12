@@ -16,6 +16,8 @@
 #include <QSqlRecord>
 #include <QStandardPaths>
 #include <QTextStream>
+#include <QXmlStreamReader>
+#include <QXmlStreamWriter>
 #include <QUuid>
 
 namespace {
@@ -113,6 +115,44 @@ void setError(QString *error, const QString &message)
 {
     if (error)
         *error = message;
+}
+
+QString csvCell(const QString &value)
+{
+    QString escaped = value;
+    escaped.replace(QLatin1Char('"'), QStringLiteral("\"\""));
+    if (escaped.contains(QLatin1Char(',')) || escaped.contains(QLatin1Char('"'))
+        || escaped.contains(QLatin1Char('\n')) || escaped.contains(QLatin1Char('\r')))
+        return QLatin1Char('"') + escaped + QLatin1Char('"');
+    return escaped;
+}
+
+bool parseCsv(const QString &text, QVector<QStringList> *rows)
+{
+    QStringList row; QString field; bool quoted = false; bool closedQuote = false;
+    for (qsizetype i = 0; i < text.size(); ++i) {
+        const QChar ch = text.at(i);
+        if (quoted) {
+            if (ch == QLatin1Char('"')) {
+                if (i + 1 < text.size() && text.at(i + 1) == QLatin1Char('"')) { field += ch; ++i; }
+                else { quoted = false; closedQuote = true; }
+            } else field += ch;
+        } else if (ch == QLatin1Char(',') || ch == QLatin1Char('\n') || ch == QLatin1Char('\r')) {
+            if (closedQuote && ch != QLatin1Char(',')) closedQuote = false;
+            if (ch == QLatin1Char(',')) { row.append(field); field.clear(); closedQuote = false; }
+            else {
+                if (ch == QLatin1Char('\r') && i + 1 < text.size() && text.at(i + 1) == QLatin1Char('\n')) ++i;
+                row.append(field); field.clear();
+                if (!(row.size() == 1 && row.first().isEmpty())) rows->append(row);
+                row.clear(); closedQuote = false;
+            }
+        } else if (ch == QLatin1Char('"') && field.isEmpty() && !closedQuote) quoted = true;
+        else if (closedQuote || ch == QLatin1Char('"')) return false;
+        else field += ch;
+    }
+    if (quoted) return false;
+    if (!field.isEmpty() || !row.isEmpty()) { row.append(field); rows->append(row); }
+    return true;
 }
 }
 
@@ -664,6 +704,105 @@ bool HabitModel::importBinary(const QString &path, QString *error)
     }
     replaceHabits(loaded);
     return true;
+}
+
+bool HabitModel::exportXml(const QString &path, QString *error) const
+{
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) { setError(error, file.errorString()); return false; }
+    QXmlStreamWriter xml(&file); xml.setAutoFormatting(true); xml.writeStartDocument();
+    xml.writeStartElement(QStringLiteral("habitTracker")); xml.writeAttribute(QStringLiteral("version"), QStringLiteral("1"));
+    for (const Habit &h : m_habits) {
+        xml.writeStartElement(QStringLiteral("habit")); xml.writeAttribute(QStringLiteral("id"), h.id);
+        xml.writeAttribute(QStringLiteral("everyDay"), h.everyDay ? QStringLiteral("true") : QStringLiteral("false"));
+        xml.writeAttribute(QStringLiteral("dailyTarget"), QString::number(h.dailyTarget));
+        xml.writeAttribute(QStringLiteral("createdOn"), h.createdOn.toString(Qt::ISODate));
+        xml.writeTextElement(QStringLiteral("name"), h.name);
+        xml.writeTextElement(QStringLiteral("description"), h.description);
+        QStringList days; for (int d : h.activeDays) days.append(QString::number(d));
+        xml.writeTextElement(QStringLiteral("activeDays"), days.join(QLatin1Char(';')));
+        for (const QString &date : h.completedDates) xml.writeTextElement(QStringLiteral("completedDate"), date);
+        xml.writeEndElement();
+    }
+    xml.writeEndElement(); xml.writeEndDocument();
+    if (xml.hasError() || !file.commit()) { setError(error, file.errorString()); return false; }
+    return true;
+}
+
+bool HabitModel::importXml(const QString &path, QString *error)
+{
+    QFile file(path); if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) { setError(error, file.errorString()); return false; }
+    QXmlStreamReader xml(&file); QVector<Habit> loaded; bool rootSeen = false;
+    while (!xml.atEnd()) {
+        xml.readNext();
+        if (xml.isStartElement() && !rootSeen) {
+            if (xml.name() != QStringLiteral("habitTracker") || xml.attributes().value(QStringLiteral("version")) != QStringLiteral("1")) {
+                setError(error, QStringLiteral("Неизвестный XML формат или версия.")); return false;
+            }
+            rootSeen = true;
+        } else if (xml.isStartElement() && xml.name() == QStringLiteral("habit")) {
+            const auto attrs = xml.attributes(); Habit h;
+            h.id = attrs.value(QStringLiteral("id")).toString();
+            h.everyDay = attrs.value(QStringLiteral("everyDay")) == QStringLiteral("true");
+            bool targetOk = false; h.dailyTarget = attrs.value(QStringLiteral("dailyTarget")).toInt(&targetOk);
+            h.createdOn = QDate::fromString(attrs.value(QStringLiteral("createdOn")).toString(), Qt::ISODate);
+            while (xml.readNextStartElement()) {
+                const QString tag = xml.name().toString(); const QString value = xml.readElementText();
+                if (tag == QStringLiteral("name")) h.name = value.trimmed();
+                else if (tag == QStringLiteral("description")) h.description = value;
+                else if (tag == QStringLiteral("activeDays")) for (const QString &d : value.split(QLatin1Char(';'), Qt::SkipEmptyParts)) h.activeDays.append(d.toInt());
+                else if (tag == QStringLiteral("completedDate")) h.completedDates.append(value);
+            }
+            if (h.id.isEmpty() || h.name.isEmpty() || !targetOk || h.dailyTarget < 1 || h.dailyTarget > 100000
+                || !h.createdOn.isValid()) { setError(error, QStringLiteral("Некорректная запись привычки в XML.")); return false; }
+            for (int d : h.activeDays) if (d < 1 || d > 7) { setError(error, QStringLiteral("Недопустимый день недели в XML.")); return false; }
+            for (const QString &date : h.completedDates) if (!QDate::fromString(date, Qt::ISODate).isValid()) { setError(error, QStringLiteral("Некорректная дата выполнения в XML.")); return false; }
+            loaded.append(h);
+        }
+    }
+    if (xml.hasError() || !rootSeen) { setError(error, xml.hasError() ? xml.errorString() : QStringLiteral("Пустой XML.")); return false; }
+    replaceHabits(loaded); return true;
+}
+
+bool HabitModel::exportCsv(const QString &path, QString *error) const
+{
+    QSaveFile file(path); if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) { setError(error, file.errorString()); return false; }
+    QTextStream out(&file); out.setEncoding(QStringConverter::Utf8);
+    out << "# HabitTracker CSV v1\n";
+    const QStringList headers{QStringLiteral("id"), QStringLiteral("name"), QStringLiteral("description"), QStringLiteral("everyDay"), QStringLiteral("dailyTarget"), QStringLiteral("createdOn"), QStringLiteral("activeDays"), QStringLiteral("completedDates")};
+    QStringList escaped; for (const QString &cell : headers) escaped.append(csvCell(cell)); out << escaped.join(QLatin1Char(',')) << '\n';
+    for (const Habit &h : m_habits) {
+        QStringList days, dates; for (int d : h.activeDays) days.append(QString::number(d));
+        for (const QString &d : h.completedDates) dates.append(d);
+        const QStringList cells{h.id,h.name,h.description,h.everyDay?QStringLiteral("1"):QStringLiteral("0"),QString::number(h.dailyTarget),h.createdOn.toString(Qt::ISODate),days.join(QLatin1Char(';')),dates.join(QLatin1Char(';'))};
+        escaped.clear(); for (const QString &cell : cells) escaped.append(csvCell(cell)); out << escaped.join(QLatin1Char(',')) << '\n';
+    }
+    out.flush(); if (out.status() != QTextStream::Ok || !file.commit()) { setError(error, file.errorString()); return false; }
+    return true;
+}
+
+bool HabitModel::importCsv(const QString &path, QString *error)
+{
+    QFile file(path); if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) { setError(error, file.errorString()); return false; }
+    QTextStream in(&file); in.setEncoding(QStringConverter::Utf8); QString text = in.readAll();
+    if (text.startsWith(QChar(0xfeff))) text.remove(0, 1);
+    const qsizetype firstLine = text.indexOf(QLatin1Char('\n'));
+    if (firstLine < 0 || text.first(firstLine).trimmed() != QStringLiteral("# HabitTracker CSV v1")) { setError(error, QStringLiteral("Неизвестный CSV формат или версия.")); return false; }
+    QVector<QStringList> rows; if (!parseCsv(text.mid(firstLine + 1), &rows) || rows.isEmpty()) { setError(error, QStringLiteral("Некорректная CSV структура или кавычки.")); return false; }
+    const QStringList expected{QStringLiteral("id"),QStringLiteral("name"),QStringLiteral("description"),QStringLiteral("everyDay"),QStringLiteral("dailyTarget"),QStringLiteral("createdOn"),QStringLiteral("activeDays"),QStringLiteral("completedDates")};
+    if (rows.first() != expected) { setError(error, QStringLiteral("Заголовок CSV не соответствует версии 1.")); return false; }
+    QVector<Habit> loaded;
+    for (qsizetype i=1; i<rows.size(); ++i) {
+        const QStringList &f=rows.at(i); bool targetOk=false; Habit h;
+        if (f.size()!=8 || f.at(0).isEmpty() || f.at(1).trimmed().isEmpty() || (f.at(3)!=QStringLiteral("0") && f.at(3)!=QStringLiteral("1"))) { setError(error, QStringLiteral("Некорректная CSV строка %1.").arg(i+2)); return false; }
+        h.id=f.at(0); h.name=f.at(1).trimmed(); h.description=f.at(2); h.everyDay=f.at(3)==QStringLiteral("1");
+        h.dailyTarget=f.at(4).toInt(&targetOk); h.createdOn=QDate::fromString(f.at(5),Qt::ISODate);
+        if (!targetOk || h.dailyTarget<1 || h.dailyTarget>100000 || !h.createdOn.isValid()) { setError(error, QStringLiteral("Некорректная цель или дата в строке %1.").arg(i+2)); return false; }
+        for (const QString &d:f.at(6).split(QLatin1Char(';'),Qt::SkipEmptyParts)) { bool ok=false; int day=d.toInt(&ok); if(!ok||day<1||day>7){setError(error,QStringLiteral("День недели повреждён в строке %1.").arg(i+2));return false;} h.activeDays.append(day); }
+        for (const QString &d:f.at(7).split(QLatin1Char(';'),Qt::SkipEmptyParts)) { if(!QDate::fromString(d,Qt::ISODate).isValid()){setError(error,QStringLiteral("Дата выполнения повреждена в строке %1.").arg(i+2));return false;} h.completedDates.append(d); }
+        loaded.append(h);
+    }
+    replaceHabits(loaded); return true;
 }
 
 void HabitModel::replaceHabits(QVector<Habit> habits)
