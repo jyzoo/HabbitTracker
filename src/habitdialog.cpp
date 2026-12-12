@@ -6,6 +6,8 @@
 #include <QDialogButtonBox>
 #include <QSpinBox>
 #include <QLineEdit>
+#include <QRegularExpression>
+#include <QRegularExpressionValidator>
 #include <QLabel>
 #include <QShowEvent>
 #include <QPropertyAnimation>
@@ -26,6 +28,8 @@ HabitDialog::HabitDialog(QWidget *parent) : QDialog(parent)
     form->setSpacing(12);
     m_name = new LogLineEdit(this);
     m_name->setPlaceholderText(QStringLiteral("Например, выпить стакан воды"));
+    m_name->setMaxLength(120);
+    m_name->setValidator(new QRegularExpressionValidator(QRegularExpression(QStringLiteral("\\S(?:.{0,118}\\S)?")), m_name));
     m_description = new QPlainTextEdit(this);
     m_description->setPlaceholderText(QStringLiteral("Короткое описание"));
     m_description->setMaximumHeight(90);

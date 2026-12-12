@@ -50,10 +50,12 @@ bool fromJson(const QJsonValue &value, Habit *habit)
     Habit result;
     result.id = object.value(QStringLiteral("id")).toString();
     result.name = object.value(QStringLiteral("name")).toString().trimmed();
-    if (result.id.isEmpty() || result.name.isEmpty())
+    if (result.id.isEmpty() || result.name.isEmpty() || result.name.size() > 120
+        || result.description.size() > 2000)
         return false;
     result.description = object.value(QStringLiteral("description")).toString();
-    result.dailyTarget = qBound(1, object.value(QStringLiteral("dailyTarget")).toInt(1), 100000);
+    result.dailyTarget = object.value(QStringLiteral("dailyTarget")).toInt(1);
+    if (result.dailyTarget < 1 || result.dailyTarget > 100000) return false;
     result.everyDay = object.value(QStringLiteral("everyDay")).toBool(true);
     for (const QJsonValue &day : object.value(QStringLiteral("activeDays")).toArray()) {
         const int number = day.toInt();
@@ -205,7 +207,7 @@ bool HabitModel::setData(const QModelIndex &index, const QVariant &value, int ro
     Habit &habit = m_habits[index.row()];
     if (role == Qt::EditRole) {
         const QString name = value.toString().trimmed();
-        if (name.isEmpty())
+        if (name.isEmpty() || name.size() > 120)
             return false;
         habit.name = name;
         emit dataChanged(index, index, {Qt::DisplayRole, Qt::EditRole});
@@ -264,6 +266,9 @@ bool HabitModel::removeRows(int row, int count, const QModelIndex &parent)
 
 void HabitModel::insertHabit(const Habit &habit)
 {
+    if (habit.name.trimmed().isEmpty() || habit.name.trimmed().size() > 120
+        || habit.description.size() > 2000 || habit.dailyTarget < 1 || habit.dailyTarget > 100000)
+        return;
     const int row = rowCount();
     if (!insertRow(row))
         return;
@@ -280,7 +285,9 @@ void HabitModel::insertHabit(const Habit &habit)
 
 bool HabitModel::updateHabit(int row, const Habit &habit)
 {
-    if (row < 0 || row >= m_habits.size() || habit.name.trimmed().isEmpty())
+    if (row < 0 || row >= m_habits.size() || habit.name.trimmed().isEmpty()
+        || habit.name.trimmed().size() > 120 || habit.description.size() > 2000
+        || habit.dailyTarget < 1 || habit.dailyTarget > 100000)
         return false;
     Habit updated = habit;
     updated.id = m_habits.at(row).id;

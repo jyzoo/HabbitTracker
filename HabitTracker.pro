@@ -19,7 +19,8 @@ SOURCES += \
     src/filemanagerpage.cpp \
     src/mainwindow.cpp \
     src/udpsyncmanager.cpp \
-    src/weatherservice.cpp
+    src/weatherservice.cpp \
+    src/applogger.cpp
 
 HEADERS += \
     src/habit.h \
@@ -36,6 +37,7 @@ HEADERS += \
     src/activityanalysiswidget.h \
     src/filemanagerpage.h \
     src/udpsyncmanager.h \
-    src/weatherservice.h
+    src/weatherservice.h \
+    src/applogger.h
 
 CONFIG += console
