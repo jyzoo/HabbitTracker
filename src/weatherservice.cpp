@@ -16,7 +16,25 @@
 #include <QUrl>
 #include <QUrlQuery>
 
+namespace {
+QString weatherCachePath()
+{
+    const QString overrideDirectory = qEnvironmentVariable("HABITTRACKER_DATA_DIR").trimmed();
+    const QString directory = overrideDirectory.isEmpty()
+        ? QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
+        : QDir(overrideDirectory).filePath(QStringLiteral("cache"));
+    return QDir(directory).filePath(QStringLiteral("weather.json"));
+}
+}
+
 WeatherService::WeatherService(QObject *parent) : QObject(parent), m_network(new QNetworkAccessManager(this)) {}
+
+bool WeatherService::isCacheFresh(const QDateTime &savedAtUtc, const QDateTime &nowUtc)
+{
+    if (!savedAtUtc.isValid() || !nowUtc.isValid()) return false;
+    const qint64 age = savedAtUtc.toUTC().secsTo(nowUtc.toUTC());
+    return age >= 0 && age <= 3600;
+}
 
 void WeatherService::fetch(const QString &city)
 {
@@ -69,19 +87,19 @@ void WeatherService::requestForecast(const QString &city, double latitude, doubl
 
 void WeatherService::loadCache(const QString &city)
 {
-    const QString path = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/weather.json");
+    const QString path = weatherCachePath();
     QFile file(path); if (!file.open(QIODevice::ReadOnly)) return;
     const QJsonObject root = QJsonDocument::fromJson(file.readAll()).object();
     if (root.value(QStringLiteral("city")).toString().compare(city, Qt::CaseInsensitive) != 0) return;
     const QJsonObject data = root.value(QStringLiteral("weather")).toObject();
-    const qint64 age = QDateTime::currentDateTimeUtc().toSecsSinceEpoch() - data.value(QStringLiteral("savedAt")).toInteger();
-    if (!data.value(QStringLiteral("savedAt")).isDouble() || age < 0 || age > 3600) return;
+    if (!data.value(QStringLiteral("savedAt")).isDouble()
+        || !isCacheFresh(QDateTime::fromSecsSinceEpoch(data.value(QStringLiteral("savedAt")).toInteger(), QTimeZone::UTC), QDateTime::currentDateTimeUtc())) return;
     emit weatherReady(city, data.value(QStringLiteral("temperature")).toDouble(), data.value(QStringLiteral("humidity")).toInt(), data.value(QStringLiteral("description")).toString(), true);
 }
 
 void WeatherService::saveCache(const QString &city, const QJsonObject &weather)
 {
-    const QString path = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/weather.json");
+    const QString path = weatherCachePath();
     QDir().mkpath(QFileInfo(path).absolutePath()); QSaveFile file(path);
     if (file.open(QIODevice::WriteOnly)) { file.write(QJsonDocument(QJsonObject{{QStringLiteral("city"), city}, {QStringLiteral("weather"), weather}}).toJson()); file.commit(); }
 }

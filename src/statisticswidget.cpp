@@ -62,6 +62,7 @@ void StatisticsWidget::paintEvent(QPaintEvent *)
         const QDate date = QDate::currentDate().addDays(day - (count - 1));
         int scheduled = 0, completed = 0;
         for (const Habit &habit : m_model->habits()) {
+            if (!habit.isActive) continue;
             if (!habit.isScheduledFor(date)) continue;
             ++scheduled;
             completed += habit.isCompletedOn(date) ? 1 : 0;
@@ -92,6 +93,7 @@ void StatisticsWidget::paintEvent(QPaintEvent *)
         const QDate date = QDate::currentDate().addDays(day - (count - 1));
         int scheduled = 0, completed = 0;
         for (const Habit &habit : m_model->habits()) {
+            if (!habit.isActive) continue;
             if (!habit.isScheduledFor(date)) continue;
             ++scheduled;
             completed += habit.isCompletedOn(date) ? 1 : 0;
@@ -141,7 +143,7 @@ void StatisticsWidget::mousePressEvent(QMouseEvent *event)
         m_selectedDate = date;
         QStringList done;
         for (const Habit &habit : m_model->habits())
-            if (habit.isCompletedOn(date)) done.append(habit.name);
+            if (habit.isActive && habit.isCompletedOn(date)) done.append(habit.name);
         m_selectionLabel->setText(QStringLiteral("%1 — выполнено: %2")
             .arg(QLocale(QLocale::Russian).toString(date, QStringLiteral("dddd, d MMMM")),
                  done.isEmpty() ? QStringLiteral("нет привычек") : done.join(QStringLiteral(", "))));

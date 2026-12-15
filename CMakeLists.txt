@@ -26,12 +26,32 @@ qt_add_executable(HabitTracker
     src/udpsyncmanager.cpp src/udpsyncmanager.h
     src/weatherservice.cpp src/weatherservice.h
     src/applogger.cpp src/applogger.h
+    src/appsettings.cpp src/appsettings.h
     src/widgets.h
 )
 
 target_link_libraries(HabitTracker PRIVATE
     Qt6::Widgets Qt6::Sql Qt6::Network Qt6::Xml
 )
+
+include(CTest)
+if(BUILD_TESTING)
+    find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
+    qt_add_executable(tst_habittracker
+        tests/tst_habittracker.cpp
+        src/habit.cpp src/habit.h
+        src/habitmodel.cpp src/habitmodel.h
+        src/appsettings.cpp src/appsettings.h
+        src/weatherservice.cpp src/weatherservice.h
+    )
+    target_link_libraries(tst_habittracker PRIVATE Qt6::Test Qt6::Gui Qt6::Sql Qt6::Network Qt6::Xml)
+    target_include_directories(tst_habittracker PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    add_test(NAME habittracker-unit COMMAND tst_habittracker)
+    get_filename_component(QT_INSTALL_PREFIX "${Qt6_DIR}/../../.." ABSOLUTE)
+    get_filename_component(CXX_COMPILER_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    set_tests_properties(habittracker-unit PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_PLUGIN_PATH=${QT_INSTALL_PREFIX}/plugins;PATH=${QT_INSTALL_PREFIX}/bin\\;${CXX_COMPILER_DIR}\\;$ENV{PATH}")
+endif()
 
 if(WIN32)
     target_compile_definitions(HabitTracker PRIVATE NOMINMAX)

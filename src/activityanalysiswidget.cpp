@@ -1,6 +1,7 @@
 #include "activityanalysiswidget.h"
 
 #include "fileparser.h"
+#include "habitmodel.h"
 
 #include <QDir>
 #include <QFileDialog>
@@ -11,7 +12,6 @@
 #include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
-#include <QStandardPaths>
 #include <QThread>
 #include <QVBoxLayout>
 
@@ -24,7 +24,7 @@ ActivityAnalysisWidget::ActivityAnalysisWidget(QWidget *parent) : QWidget(parent
 
     auto *pathRow = new QHBoxLayout;
     m_path = new QLineEdit(this);
-    m_path->setText(QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
+    m_path->setText(QDir(HabitModel::storageDirectory())
                         .filePath(QStringLiteral("activity.log")));
     m_path->setPlaceholderText(QStringLiteral("Журнал HabitTracker или текстовый файл"));
     auto *browseButton = new QPushButton(QStringLiteral("Выбрать…"), this);
@@ -107,7 +107,7 @@ void ActivityAnalysisWidget::shutdown()
 void ActivityAnalysisWidget::browse()
 {
     const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Выберите текстовый файл"),
-                                                       QStandardPaths::writableLocation(QStandardPaths::AppDataLocation),
+                                                       HabitModel::storageDirectory(),
                                                        QStringLiteral("Текст/логи (*.txt *.log *.csv);;Все файлы (*)"));
     if (!path.isEmpty())
         m_path->setText(path);

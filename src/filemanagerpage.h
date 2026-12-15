@@ -18,6 +18,7 @@ class ActivityAnalysisWidget;
 class QSqlTableModel;
 class QTableView;
 class UdpSyncManager;
+class QComboBox;
 
 class FileManagerPage : public QWidget
 {
@@ -46,6 +47,7 @@ private:
     void reportError(const QString &message);
     void setStatus(const QString &message);
     void filterDatabase(const QString &text);
+    void refreshCategories();
 
     HabitModel *m_habits = nullptr;
     QFileSystemModel *m_fileModel = nullptr;
@@ -63,6 +65,9 @@ private:
     QTableView *m_sqlView = nullptr;
     UdpSyncManager *m_udp = nullptr;
     QListWidget *m_udpMessages = nullptr;
+    QComboBox *m_categoryCombo = nullptr;
+    QComboBox *m_categoryFilter = nullptr;
+    QComboBox *m_statusFilter = nullptr;
 };
 
 #endif

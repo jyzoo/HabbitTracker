@@ -3,6 +3,7 @@
 
 #include <QObject>
 #include <QJsonObject>
+#include <QDateTime>
 
 class QNetworkAccessManager;
 class QNetworkReply;
@@ -12,6 +13,7 @@ class WeatherService : public QObject
     Q_OBJECT
 public:
     explicit WeatherService(QObject *parent = nullptr);
+    static bool isCacheFresh(const QDateTime &savedAtUtc, const QDateTime &nowUtc);
     void fetch(const QString &city);
 signals:
     void weatherReady(const QString &city, double temperature, int humidity,

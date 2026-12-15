@@ -39,6 +39,9 @@ HabitDialog::HabitDialog(QWidget *parent) : QDialog(parent)
     m_category->setMaxLength(60);
     m_category->setPlaceholderText(QStringLiteral("Например, здоровье"));
     form->addRow(QStringLiteral("Категория"), m_category);
+    m_isActive = new QCheckBox(QStringLiteral("Привычка активна"), this);
+    m_isActive->setChecked(true);
+    form->addRow(QStringLiteral("Статус"), m_isActive);
 
     m_dailyTarget = new QSpinBox(this);
     m_dailyTarget->setRange(1, 100000);
@@ -96,6 +99,7 @@ void HabitDialog::setHabit(const Habit &habit)
     m_name->setText(habit.name);
     m_description->setPlainText(habit.description);
     m_category->setText(habit.category);
+    m_isActive->setChecked(habit.isActive);
     m_dailyTarget->setValue(qBound(1, habit.dailyTarget, 100000));
     m_everyDay->setChecked(habit.everyDay);
     for (int i = 0; i < m_days.size(); ++i)
@@ -136,6 +140,7 @@ Habit HabitDialog::habit() const
     result.name = m_name->text().trimmed();
     result.description = m_description->toPlainText().trimmed();
     result.category = m_category->text().trimmed();
+    result.isActive = m_isActive->isChecked();
     result.dailyTarget = m_dailyTarget->value();
     result.everyDay = m_everyDay->isChecked();
     for (int i = 0; i < m_days.size(); ++i) {

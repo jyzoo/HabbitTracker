@@ -23,10 +23,12 @@ public:
         EveryDayRole,
         ActiveDaysRole,
         ScheduledRole,
-        DailyTargetRole
+        DailyTargetRole,
+        ActiveRole
     };
 
     explicit HabitModel(QObject *parent = nullptr);
+    explicit HabitModel(const QString &databasePath, QObject *parent = nullptr);
     ~HabitModel() override;
     int rowCount(const QModelIndex &parent = QModelIndex()) const override;
     QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
@@ -36,7 +38,7 @@ public:
     bool insertRows(int row, int count, const QModelIndex &parent = QModelIndex()) override;
     bool removeRows(int row, int count, const QModelIndex &parent = QModelIndex()) override;
 
-    void insertHabit(const Habit &habit);
+    bool insertHabit(const Habit &habit);
     bool updateHabit(int row, const Habit &habit);
     Habit habitAt(int row) const;
     const QVector<Habit> &habits() const { return m_habits; }
@@ -58,8 +60,16 @@ public:
     static QString defaultJsonPath();
     QSqlDatabase database() const { return m_database; }
     bool refreshFromDatabase();
+    QStringList categoryNames() const;
+    bool createCategory(const QString &name, QString *error = nullptr);
+    bool renameCategory(const QString &oldName, const QString &newName, QString *error = nullptr);
+    bool deleteCategory(const QString &name, QString *error = nullptr);
+    static bool isValidHabit(const Habit &habit, QString *error = nullptr);
+    static bool isValidCategoryName(const QString &name);
+    QString databasePath() const { return m_databasePath; }
 
 private:
+    HabitModel(const QString &databasePath, bool isolatedStorage, QObject *parent);
     void load();
     void save() const;
     void insertSampleHabits();
@@ -68,11 +78,15 @@ private:
     bool openDatabase();
     bool loadDatabase();
     bool saveDatabase() const;
+    bool saveDatabase(const QVector<Habit> &habits) const;
+    bool ensureCategory(const QString &name, QVariant *id, QString *error = nullptr) const;
 
     QVector<Habit> m_habits;
     QDate m_currentDate = QDate::currentDate();
     QSqlDatabase m_database;
     QString m_connectionName;
+    QString m_databasePath;
+    bool m_isolatedStorage = false;
 };
 
 #endif // HABITMODEL_H

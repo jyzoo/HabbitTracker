@@ -62,6 +62,7 @@ void HabitDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
 
     const bool completed = index.data(HabitModel::CompletedRole).toBool();
     const bool scheduled = index.data(HabitModel::ScheduledRole).toBool();
+    const bool active = index.data(HabitModel::ActiveRole).toBool();
     const QRect marker(card.left() + 16, card.center().y() - 9, 18, 18);
     painter->setPen(QPen(completed ? QColor("#36a269") : QColor("#cbd3df"), 2));
     painter->setBrush(completed ? QColor("#e5f6ec") : Qt::NoBrush);
@@ -86,7 +87,7 @@ void HabitDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
     nameFont.setPointSize(11);
     nameFont.setBold(true);
     painter->setFont(nameFont);
-    painter->setPen(QColor("#1b2940"));
+    painter->setPen(active ? QColor("#1b2940") : QColor("#8792a3"));
     painter->drawText(QRect(textLeft, card.top() + 13, card.width() - 270, 24),
                       Qt::AlignVCenter | Qt::TextSingleLine, name);
 
@@ -103,9 +104,10 @@ void HabitDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
                           .arg(created.toString(QStringLiteral("dd.MM.yyyy"))));
 
     const QRect statusRect(card.right() - 170, card.top() + 17, 146, 26);
-    painter->setPen(completed ? QColor("#21834b") : QColor("#75839a"));
+    painter->setPen(!active ? QColor("#8792a3") : (completed ? QColor("#21834b") : QColor("#75839a")));
     painter->drawText(statusRect, Qt::AlignRight | Qt::AlignVCenter,
-                      completed ? QStringLiteral("✓  Выполнено сегодня")
+                      !active ? QStringLiteral("Неактивна")
+                      : completed ? QStringLiteral("✓  Выполнено сегодня")
                                 : (scheduled ? QStringLiteral("Ожидает выполнения")
                                              : QStringLiteral("Сегодня выходной")));
     painter->restore();

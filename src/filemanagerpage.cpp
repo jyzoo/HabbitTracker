@@ -34,17 +34,29 @@
 #include <QSqlTableModel>
 #include <QSqlError>
 #include <QTableView>
+#include <QComboBox>
 
 namespace {
 class HabitSqlTableModel final : public QSqlTableModel
 {
 public:
     using QSqlTableModel::QSqlTableModel;
+    bool setData(const QModelIndex &index, const QVariant &value, int role = Qt::EditRole) override
+    {
+        if (role == Qt::EditRole) {
+            if (index.column() == 1) {
+                const QString name = value.toString().trimmed();
+                if (name.isEmpty() || name.size() > 120) return false;
+            } else if (index.column() == 2 && value.toString().size() > 2000) {
+                return false;
+            }
+        }
+        return QSqlTableModel::setData(index, value, role);
+    }
     Qt::ItemFlags flags(const QModelIndex &index) const override
     {
         Qt::ItemFlags result = QSqlTableModel::flags(index);
-        if (index.column() == 0 || index.column() == 6 || index.column() == 7
-            || index.column() == 8 || index.column() == 9)
+        if (index.column() != 1 && index.column() != 2)
             result &= ~Qt::ItemIsEditable;
         return result;
     }
@@ -195,9 +207,30 @@ FileManagerPage::FileManagerPage(HabitModel *habits, QWidget *parent)
     m_sections->addTab(filesPage, QStringLiteral("Файлы и копии"));
     auto *databasePage = new QWidget(m_sections);
     auto *databaseLayout = new QVBoxLayout(databasePage);
+    auto *databaseFilterRow = new QHBoxLayout;
     auto *databaseSearch = new QLineEdit(databasePage);
-    databaseSearch->setPlaceholderText(QStringLiteral("Поиск по названию или описанию…"));
-    databaseLayout->addWidget(databaseSearch);
+    databaseSearch->setPlaceholderText(QStringLiteral("Поиск по названию, описанию или категории…"));
+    m_categoryFilter = new QComboBox(databasePage);
+    m_categoryFilter->addItem(QStringLiteral("Все категории"), QString());
+    m_statusFilter = new QComboBox(databasePage);
+    m_statusFilter->addItem(QStringLiteral("Любой статус"), QString());
+    m_statusFilter->addItem(QStringLiteral("Активные"), QStringLiteral("1"));
+    m_statusFilter->addItem(QStringLiteral("Неактивные"), QStringLiteral("0"));
+    databaseFilterRow->addWidget(databaseSearch, 2);
+    databaseFilterRow->addWidget(m_categoryFilter, 1);
+    databaseFilterRow->addWidget(m_statusFilter, 1);
+    databaseLayout->addLayout(databaseFilterRow);
+    auto *categoryRow = new QHBoxLayout;
+    auto *categoryName = new QLineEdit(databasePage);
+    categoryName->setPlaceholderText(QStringLiteral("Название категории"));
+    categoryName->setMaxLength(60);
+    auto *createCategory = new QPushButton(QStringLiteral("Добавить категорию"), databasePage);
+    m_categoryCombo = new QComboBox(databasePage);
+    auto *renameCategory = new QPushButton(QStringLiteral("Переименовать"), databasePage);
+    auto *deleteCategory = new QPushButton(QStringLiteral("Удалить"), databasePage);
+    categoryRow->addWidget(categoryName, 1); categoryRow->addWidget(createCategory);
+    categoryRow->addWidget(m_categoryCombo, 1); categoryRow->addWidget(renameCategory); categoryRow->addWidget(deleteCategory);
+    databaseLayout->addLayout(categoryRow);
     m_sqlModel = new HabitSqlTableModel(this, m_habits->database());
     m_sqlModel->setTable(QStringLiteral("habits"));
     m_sqlModel->setEditStrategy(QSqlTableModel::OnManualSubmit);
@@ -209,6 +242,9 @@ FileManagerPage::FileManagerPage(HabitModel *habits, QWidget *parent)
     m_sqlView->setSortingEnabled(true);
     m_sqlView->setAlternatingRowColors(true);
     m_sqlView->hideColumn(0);
+    m_sqlView->hideColumn(6);
+    m_sqlView->hideColumn(9);
+    m_sqlView->hideColumn(10);
     m_sqlView->horizontalHeader()->setStretchLastSection(true);
     databaseLayout->addWidget(m_sqlView, 1);
     auto *sqlActions = new QHBoxLayout;
@@ -217,6 +253,27 @@ FileManagerPage::FileManagerPage(HabitModel *habits, QWidget *parent)
     sqlActions->addWidget(saveSql); sqlActions->addWidget(revertSql); sqlActions->addStretch();
     databaseLayout->addLayout(sqlActions);
     connect(databaseSearch, &QLineEdit::textChanged, this, &FileManagerPage::filterDatabase);
+    connect(m_categoryFilter, qOverload<int>(&QComboBox::currentIndexChanged), this, [this] { filterDatabase({}); });
+    connect(m_statusFilter, qOverload<int>(&QComboBox::currentIndexChanged), this, [this] { filterDatabase({}); });
+    connect(createCategory, &QPushButton::clicked, this, [this, categoryName] {
+        QString error;
+        if (!m_habits->createCategory(categoryName->text(), &error)) reportError(error);
+        else { refreshCategories(); setStatus(QStringLiteral("Категория создана.")); categoryName->clear(); }
+    });
+    connect(renameCategory, &QPushButton::clicked, this, [this, categoryName] {
+        QString error;
+        if (!m_categoryCombo->currentText().isEmpty()
+            && m_habits->renameCategory(m_categoryCombo->currentText(), categoryName->text(), &error)) {
+            m_sqlModel->select(); refreshCategories(); setStatus(QStringLiteral("Категория переименована."));
+        } else reportError(error.isEmpty() ? QStringLiteral("Выберите категорию и введите новое название.") : error);
+    });
+    connect(deleteCategory, &QPushButton::clicked, this, [this] {
+        QString error;
+        if (!m_categoryCombo->currentText().isEmpty()
+            && m_habits->deleteCategory(m_categoryCombo->currentText(), &error)) {
+            refreshCategories(); setStatus(QStringLiteral("Категория удалена."));
+        } else reportError(error.isEmpty() ? QStringLiteral("Выберите категорию для удаления.") : error);
+    });
     connect(saveSql, &QPushButton::clicked, this, [this] {
         if (!m_sqlModel->submitAll()) reportError(m_sqlModel->lastError().text());
         else if (!m_habits->refreshFromDatabase()) reportError(QStringLiteral("Таблица обновлена, но список привычек не удалось перечитать."));
@@ -246,16 +303,43 @@ FileManagerPage::FileManagerPage(HabitModel *habits, QWidget *parent)
     connect(m_habits, &QAbstractItemModel::rowsInserted, this, &FileManagerPage::refreshHabits);
     connect(m_habits, &QAbstractItemModel::rowsRemoved, this, &FileManagerPage::refreshHabits);
     connect(m_habits, &QAbstractItemModel::modelReset, this, &FileManagerPage::refreshHabits);
+    connect(m_habits, &QAbstractItemModel::modelReset, this, &FileManagerPage::refreshCategories);
+    connect(m_habits, &QAbstractItemModel::rowsInserted, this, &FileManagerPage::refreshCategories);
+    connect(m_habits, &QAbstractItemModel::dataChanged, this, &FileManagerPage::refreshCategories);
     restoreWatch();
     refreshHabits();
+    refreshCategories();
     refreshMeta();
+}
+
+void FileManagerPage::refreshCategories()
+{
+    if (!m_categoryCombo) return;
+    const QString selected = m_categoryCombo->currentText();
+    m_categoryCombo->clear();
+    m_categoryCombo->addItems(m_habits->categoryNames());
+    const int index = m_categoryCombo->findText(selected);
+    if (index >= 0) m_categoryCombo->setCurrentIndex(index);
+    const QString selectedFilter = m_categoryFilter->currentData().toString();
+    m_categoryFilter->clear();
+    m_categoryFilter->addItem(QStringLiteral("Все категории"), QString());
+    for (const QString &name : m_habits->categoryNames()) m_categoryFilter->addItem(name, name);
+    const int filterIndex = m_categoryFilter->findData(selectedFilter);
+    if (filterIndex >= 0) m_categoryFilter->setCurrentIndex(filterIndex);
 }
 
 void FileManagerPage::filterDatabase(const QString &text)
 {
     QString escaped = text.trimmed();
     escaped.replace(QLatin1Char('\''), QStringLiteral("''"));
-    m_sqlModel->setFilter(escaped.isEmpty() ? QString() : QStringLiteral("name LIKE '%%1%' OR description LIKE '%%1%'").arg(escaped));
+    QStringList conditions;
+    if (!escaped.isEmpty())
+        conditions.append(QStringLiteral("(name LIKE '%%1%' OR description LIKE '%%1%' OR category LIKE '%%1%')").arg(escaped));
+    const QString category = m_categoryFilter->currentData().toString().replace(QLatin1Char('\''), QStringLiteral("''"));
+    if (!category.isEmpty()) conditions.append(QStringLiteral("category='%1'").arg(category));
+    const QString active = m_statusFilter->currentData().toString();
+    if (active == QStringLiteral("0") || active == QStringLiteral("1")) conditions.append(QStringLiteral("is_active=%1").arg(active));
+    m_sqlModel->setFilter(conditions.join(QStringLiteral(" AND ")));
     m_sqlModel->select();
 }
 
@@ -294,10 +378,12 @@ void FileManagerPage::refreshMeta()
 void FileManagerPage::refreshHabits()
 {
     m_habitList->clear();
-    for (int row = 0; row < m_habits->rowCount(); ++row)
+    for (int row = 0; row < m_habits->rowCount(); ++row) {
+        const Habit habit = m_habits->habitAt(row);
         m_habitList->addItem(QStringLiteral("%1 — серия %2 дн.")
-            .arg(m_habits->data(m_habits->index(row, 0)).toString())
+            .arg(habit.name + (habit.isActive ? QString() : QStringLiteral(" (неактивна)")))
             .arg(m_habits->data(m_habits->index(row, 0), HabitModel::StreakRole).toInt()));
+    }
 }
 
 void FileManagerPage::restoreWatch()

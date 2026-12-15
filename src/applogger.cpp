@@ -15,7 +15,10 @@ constexpr qint64 kMaxLogBytes = 2 * 1024 * 1024;
 void handler(QtMsgType type, const QMessageLogContext &context, const QString &message)
 {
     QMutexLocker lock(&s_mutex);
-    const QString directory = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    const QString overrideDirectory = qEnvironmentVariable("HABITTRACKER_DATA_DIR").trimmed();
+    const QString directory = overrideDirectory.isEmpty()
+        ? QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+        : QDir(overrideDirectory).absolutePath();
     if (QDir().mkpath(directory)) {
         const QString path = QDir(directory).filePath(QStringLiteral("application.log"));
         QFile current(path);

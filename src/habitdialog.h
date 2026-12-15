@@ -10,7 +10,6 @@ class QLineEdit;
 class QPlainTextEdit;
 class QDialogButtonBox;
 class QSpinBox;
-class QCheckBox;
 class DigitFilter;
 class QLabel;
 
@@ -34,6 +33,7 @@ private:
     QLabel *m_filterStatus = nullptr;
     bool m_fadingOut = false;
     QCheckBox *m_everyDay = nullptr;
+    QCheckBox *m_isActive = nullptr;
     QList<QCheckBox *> m_days;
 };
 

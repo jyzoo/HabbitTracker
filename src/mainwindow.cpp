@@ -7,6 +7,7 @@
 #include "filemanagerpage.h"
 #include "widgets.h"
 #include "weatherservice.h"
+#include "appsettings.h"
 
 #include <QApplication>
 #include <QCloseEvent>
@@ -38,6 +39,7 @@
 #include <QDateTime>
 #include <QTextStream>
 #include <QTimer>
+#include <QSettings>
 #include <QSystemTrayIcon>
 #include <QStyle>
 
@@ -67,6 +69,11 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent)
     m_weatherService = new WeatherService(this);
     setupUi();
     m_reminderController = new ReminderController(this);
+    QSettings settings;
+    const AppPreferences preferences = AppSettings::load(settings);
+    m_reminderTime->setTime(preferences.reminderTime);
+    m_weatherCity->setText(preferences.weatherCity);
+    m_reminderCheck->setChecked(preferences.reminderEnabled);
     m_clockLabel->setText(QTime::currentTime().toString(QStringLiteral("HH:mm")));
 
     connect(m_reminderController, &ReminderController::clockUpdated, this,
@@ -260,6 +267,10 @@ void MainWindow::setupUi()
     dashboardLayout->addLayout(weatherRow);
     connect(weatherButton, &QPushButton::clicked, this, [this] { m_weatherLabel->setText(QStringLiteral("Загрузка погоды…")); m_weatherService->fetch(m_weatherCity->text()); });
     connect(m_weatherCity, &QLineEdit::returnPressed, weatherButton, &QPushButton::click);
+    connect(m_weatherCity, &QLineEdit::textChanged, this, [](const QString &city) {
+        QSettings settings; AppPreferences preferences = AppSettings::load(settings);
+        preferences.weatherCity = city; AppSettings::save(settings, preferences);
+    });
     connect(m_weatherService, &WeatherService::weatherReady, this,
             [this](const QString &city, double temp, int humidity, const QString &description, bool cached) {
         m_weatherLabel->setText(QStringLiteral("%1: %2 °C, влажность %3%, %4%5")
@@ -330,11 +341,17 @@ void MainWindow::setupUi()
     connect(m_reminderCheck, &QCheckBox::toggled, this, [this](bool enabled) {
         m_reminderTime->setEnabled(enabled);
         m_reminderController->setReminderEnabled(enabled);
+        QSettings settings; AppPreferences preferences = AppSettings::load(settings);
+        preferences.reminderEnabled = enabled; AppSettings::save(settings, preferences);
         m_reminderStatus->setText(enabled ? QStringLiteral("Напоминание запланировано")
                                           : QStringLiteral("Напоминания выключены"));
     });
     connect(m_reminderTime, &QTimeEdit::timeChanged, this,
-            [this](const QTime &time) { m_reminderController->setReminderTime(time); });
+            [this](const QTime &time) {
+        m_reminderController->setReminderTime(time);
+        QSettings settings; AppPreferences preferences = AppSettings::load(settings);
+        preferences.reminderTime = time; AppSettings::save(settings, preferences);
+    });
 
     auto *listHeading = new QHBoxLayout;
     auto *listTitle = new QLabel(QStringLiteral("Ваши привычки"), this);
@@ -443,14 +460,17 @@ void MainWindow::refreshSummary()
 
     int done = 0;
     int scheduled = 0;
+    int total = 0;
     for (int row = 0; row < m_model->rowCount(); ++row) {
+        const Habit habit = m_model->habitAt(row);
+        if (!habit.isActive) continue;
+        ++total;
         const QModelIndex index = m_model->index(row, 0);
         if (!index.data(HabitModel::ScheduledRole).toBool())
             continue;
         ++scheduled;
         done += index.data(HabitModel::CompletedRole).toBool() ? 1 : 0;
     }
-    const int total = m_model->rowCount();
     const int percent = scheduled == 0 ? 100 : done * 100 / scheduled;
     m_countValue->setText(QString::number(total));
     m_doneValue->setText(QStringLiteral("%1 / %2").arg(done).arg(scheduled));
@@ -469,7 +489,11 @@ void MainWindow::addHabit()
                                  QStringLiteral("Введите название привычки."));
         return;
     }
-    m_model->insertHabit(habit);
+    if (!m_model->insertHabit(habit)) {
+        QMessageBox::warning(this, QStringLiteral("Не удалось создать привычку"),
+                             QStringLiteral("Проверьте значения и доступ к базе SQLite."));
+        return;
+    }
     appendActivity(QStringLiteral("Создана привычка: %1").arg(habit.name));
     m_habitView->setCurrentIndex(m_proxyModel->mapFromSource(
         m_model->index(m_model->rowCount() - 1, 0)));
@@ -490,7 +514,11 @@ void MainWindow::editSelectedHabit()
                                  QStringLiteral("Введите название привычки."));
         return;
     }
-    m_model->updateHabit(current.row(), changes);
+    if (!m_model->updateHabit(current.row(), changes)) {
+        QMessageBox::warning(this, QStringLiteral("Не удалось сохранить привычку"),
+                             QStringLiteral("Проверьте значения и доступ к базе SQLite."));
+        return;
+    }
     appendActivity(QStringLiteral("Изменена привычка: %1").arg(changes.name));
 }
 
@@ -499,9 +527,13 @@ void MainWindow::removeSelectedHabit()
     const QModelIndex current = sourceCurrentIndex();
     if (!current.isValid())
         return;
-    appendActivity(QStringLiteral("Удалена привычка: %1")
-                       .arg(m_model->habitAt(current.row()).name));
-    m_model->removeRow(current.row());
+    const QString name = m_model->habitAt(current.row()).name;
+    if (!m_model->removeRow(current.row())) {
+        QMessageBox::warning(this, QStringLiteral("Не удалось удалить привычку"),
+                             QStringLiteral("База данных не выполнила удаление."));
+        return;
+    }
+    appendActivity(QStringLiteral("Удалена привычка: %1").arg(name));
 }
 
 void MainWindow::updateSelectedActions()
@@ -510,10 +542,16 @@ void MainWindow::updateSelectedActions()
     const bool hasCurrent = current.isValid();
     m_editButton->setEnabled(hasCurrent);
     m_removeButton->setEnabled(hasCurrent);
-    m_completeButton->setEnabled(hasCurrent);
+    const bool active = hasCurrent && current.data(HabitModel::ActiveRole).toBool();
+    m_completeButton->setEnabled(active);
     if (!hasCurrent) {
         QObject::disconnect(m_completionConnection);
         m_completeButton->setText(QStringLiteral("Выберите привычку"));
+        return;
+    }
+    if (!active) {
+        QObject::disconnect(m_completionConnection);
+        m_completeButton->setText(QStringLiteral("Привычка неактивна"));
         return;
     }
     const bool completed = current.data(HabitModel::CompletedRole).toBool();
@@ -537,9 +575,13 @@ void MainWindow::markSelectedCompleted()
 {
     const QModelIndex current = sourceCurrentIndex();
     if (current.isValid()) {
-        appendActivity(QStringLiteral("Выполнена привычка: %1")
-                           .arg(m_model->habitAt(current.row()).name));
-        m_model->setData(current, true, HabitModel::CompletedRole);
+        const QString name = m_model->habitAt(current.row()).name;
+        if (!m_model->setData(current, true, HabitModel::CompletedRole)) {
+            QMessageBox::warning(this, QStringLiteral("Не удалось сохранить"),
+                                 QStringLiteral("Отметку выполнения не удалось записать в базу данных."));
+            return;
+        }
+        appendActivity(QStringLiteral("Выполнена привычка: %1").arg(name));
         showCompletionNotice(true);
     }
 }
@@ -548,9 +590,13 @@ void MainWindow::undoSelectedCompletion()
 {
     const QModelIndex current = sourceCurrentIndex();
     if (current.isValid()) {
-        appendActivity(QStringLiteral("Отменено выполнение: %1")
-                           .arg(m_model->habitAt(current.row()).name));
-        m_model->setData(current, false, HabitModel::CompletedRole);
+        const QString name = m_model->habitAt(current.row()).name;
+        if (!m_model->setData(current, false, HabitModel::CompletedRole)) {
+            QMessageBox::warning(this, QStringLiteral("Не удалось сохранить"),
+                                 QStringLiteral("Отмену отметки не удалось записать в базу данных."));
+            return;
+        }
+        appendActivity(QStringLiteral("Отменено выполнение: %1").arg(name));
         showCompletionNotice(false);
     }
 }
