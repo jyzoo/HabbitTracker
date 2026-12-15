@@ -93,7 +93,7 @@ void WeatherService::loadCache(const QString &city)
     if (root.value(QStringLiteral("city")).toString().compare(city, Qt::CaseInsensitive) != 0) return;
     const QJsonObject data = root.value(QStringLiteral("weather")).toObject();
     if (!data.value(QStringLiteral("savedAt")).isDouble()
-        || !isCacheFresh(QDateTime::fromSecsSinceEpoch(data.value(QStringLiteral("savedAt")).toInteger(), QTimeZone::UTC), QDateTime::currentDateTimeUtc())) return;
+        || !isCacheFresh(QDateTime::fromSecsSinceEpoch(data.value(QStringLiteral("savedAt")).toInteger()).toUTC(), QDateTime::currentDateTimeUtc())) return;
     emit weatherReady(city, data.value(QStringLiteral("temperature")).toDouble(), data.value(QStringLiteral("humidity")).toInt(), data.value(QStringLiteral("description")).toString(), true);
 }
 

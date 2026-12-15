@@ -104,22 +104,26 @@ FileManagerPage::FileManagerPage(HabitModel *habits, QWidget *parent)
     filesLayout->addLayout(structuredRow);
     connect(exportXmlButton, &QPushButton::clicked, this, [this] {
         const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Экспорт XML"), HabitModel::storageDirectory(), QStringLiteral("XML (*.xml)"));
-        if (path.isEmpty()) return; QString error;
+        if (path.isEmpty()) return;
+        QString error;
         if (!m_habits->exportXml(path, &error)) reportError(error); else setStatus(QStringLiteral("XML экспортирован: %1").arg(path));
     });
     connect(importXmlButton, &QPushButton::clicked, this, [this] {
         const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Импорт XML"), HabitModel::storageDirectory(), QStringLiteral("XML (*.xml)"));
-        if (path.isEmpty()) return; QString error;
+        if (path.isEmpty()) return;
+        QString error;
         if (!m_habits->importXml(path, &error)) reportError(error); else setStatus(QStringLiteral("XML импортирован."));
     });
     connect(exportCsvButton, &QPushButton::clicked, this, [this] {
         const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Экспорт CSV"), HabitModel::storageDirectory(), QStringLiteral("CSV (*.csv)"));
-        if (path.isEmpty()) return; QString error;
+        if (path.isEmpty()) return;
+        QString error;
         if (!m_habits->exportCsv(path, &error)) reportError(error); else setStatus(QStringLiteral("CSV экспортирован: %1").arg(path));
     });
     connect(importCsvButton, &QPushButton::clicked, this, [this] {
         const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Импорт CSV"), HabitModel::storageDirectory(), QStringLiteral("CSV (*.csv)"));
-        if (path.isEmpty()) return; QString error;
+        if (path.isEmpty()) return;
+        QString error;
         if (!m_habits->importCsv(path, &error)) reportError(error); else setStatus(QStringLiteral("CSV импортирован."));
     });
     auto *networkRow = new QHBoxLayout;
