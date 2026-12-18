@@ -1,5 +1,5 @@
-#include "src/mainwindow.h"
-#include "src/applogger.h"
+#include "windows/mainwindow.h"
+#include "storage/applogger.h"
 
 #include <QApplication>
 #include <QDir>

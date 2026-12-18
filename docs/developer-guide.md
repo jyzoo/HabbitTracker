@@ -2,7 +2,7 @@
 
 ## Технологии и каталоги
 
-Проект использует C++17, Qt 6.4+, Widgets, Sql, Network и Xml. Сборка — CMake; тесты — Qt Test и CTest. В корне находятся `CMakeLists.txt`, `main.cpp` и `CHANGELOG.md`; исходники — в `src/`, тесты — в `tests/`, сценарии развёртывания — в `scripts/`, руководства и материалы защиты — в `docs/`. `HabitTracker.pro` оставлен для совместимости, но не является обязательной частью CMake-сборки.
+Проект использует C++17, Qt 6.4+, Widgets, Sql, Network и Xml. Сборка — CMake; тесты — Qt Test и CTest. В корне находятся `CMakeLists.txt`, `main.cpp` и `CHANGELOG.md`; исходники сгруппированы по назначению в `src/core`, `src/models`, `src/widgets`, `src/windows`, `src/storage`, `src/network` и `src/api`. Тесты находятся в `tests/`, сценарии развёртывания — в `scripts/`, руководства и материалы защиты — в `docs/`. Таблица стилей хранится в `resources/styles/habittracker.qss` и включается через `resources/resources.qrc`. `HabitTracker.pro` оставлен для совместимости, но не является обязательной частью CMake-сборки.
 
 ## Основные классы и поток данных
 

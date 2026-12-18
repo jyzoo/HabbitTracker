@@ -11,27 +11,32 @@ find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Sql Network Xml)
 
 qt_add_executable(HabitTracker
     main.cpp
-    src/habit.cpp src/habit.h
-    src/habitdialog.cpp src/habitdialog.h
-    src/habitmodel.cpp src/habitmodel.h
-    src/habitdelegate.cpp src/habitdelegate.h
-    src/remindercontroller.cpp src/remindercontroller.h
-    src/activityspinner.cpp src/activityspinner.h
-    src/statisticswidget.cpp src/statisticswidget.h
-    src/digitfilter.cpp src/digitfilter.h
-    src/fileparser.cpp src/fileparser.h
-    src/activityanalysiswidget.cpp src/activityanalysiswidget.h
-    src/filemanagerpage.cpp src/filemanagerpage.h
-    src/mainwindow.cpp src/mainwindow.h
-    src/udpsyncmanager.cpp src/udpsyncmanager.h
-    src/weatherservice.cpp src/weatherservice.h
-    src/applogger.cpp src/applogger.h
-    src/appsettings.cpp src/appsettings.h
-    src/widgets.h
+    src/core/habit.cpp src/core/habit.h
+    src/core/preferences.h
+    src/core/remindercontroller.cpp src/core/remindercontroller.h
+    src/models/habitmodel.cpp src/models/habitmodel.h
+    src/widgets/habitdialog.cpp src/widgets/habitdialog.h
+    src/widgets/habitdelegate.cpp src/widgets/habitdelegate.h
+    src/widgets/activityspinner.cpp src/widgets/activityspinner.h
+    src/widgets/statisticswidget.cpp src/widgets/statisticswidget.h
+    src/widgets/digitfilter.cpp src/widgets/digitfilter.h
+    src/widgets/activityanalysiswidget.cpp src/widgets/activityanalysiswidget.h
+    src/widgets/filemanagerpage.cpp src/widgets/filemanagerpage.h
+    src/widgets/widgets.h
+    src/windows/mainwindow.cpp src/windows/mainwindow.h
+    src/storage/fileparser.cpp src/storage/fileparser.h
+    src/storage/applogger.cpp src/storage/applogger.h
+    src/storage/appsettings.cpp src/storage/appsettings.h
+    src/network/udpsyncmanager.cpp src/network/udpsyncmanager.h
+    src/api/weatherservice.cpp src/api/weatherservice.h
+    resources/resources.qrc
 )
 
 target_link_libraries(HabitTracker PRIVATE
     Qt6::Widgets Qt6::Sql Qt6::Network Qt6::Xml
+)
+target_include_directories(HabitTracker PRIVATE
+    src src/core src/models src/widgets src/windows src/storage src/network src/api
 )
 
 include(CTest)
@@ -39,13 +44,16 @@ if(BUILD_TESTING)
     find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
     qt_add_executable(tst_habittracker
         tests/tst_habittracker.cpp
-        src/habit.cpp src/habit.h
-        src/habitmodel.cpp src/habitmodel.h
-        src/appsettings.cpp src/appsettings.h
-        src/weatherservice.cpp src/weatherservice.h
+        src/core/habit.cpp src/core/habit.h
+        src/core/preferences.h
+        src/models/habitmodel.cpp src/models/habitmodel.h
+        src/storage/appsettings.cpp src/storage/appsettings.h
+        src/api/weatherservice.cpp src/api/weatherservice.h
     )
     target_link_libraries(tst_habittracker PRIVATE Qt6::Test Qt6::Gui Qt6::Sql Qt6::Network Qt6::Xml)
-    target_include_directories(tst_habittracker PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_include_directories(tst_habittracker PRIVATE
+        src src/core src/models src/widgets src/windows src/storage src/network src/api
+    )
     add_test(NAME habittracker-unit COMMAND tst_habittracker)
     get_filename_component(QT_INSTALL_PREFIX "${Qt6_DIR}/../../.." ABSOLUTE)
     get_filename_component(CXX_COMPILER_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)

@@ -28,6 +28,7 @@
 - `MainWindow` связывает пользовательские сценарии; `HabitDialog` редактирует привычку; `StatisticsWidget` рисует график и календарь через `QPainter`.
 - `FileManagerPage` содержит файловые операции, категории, SQL-таблицу и UDP-чат; `FileParser` анализирует файл в `QThread`.
 - `WeatherService` запрашивает Open-Meteo через `QNetworkAccessManager`; `AppSettings` хранит настройки напоминания и города через `QSettings`; `AppLogger` пишет диагностический журнал.
+- Исходники разделены по каталогам `src/core`, `src/models`, `src/widgets`, `src/windows`, `src/storage`, `src/network` и `src/api`; оформление интерфейса лежит в `resources/styles/habittracker.qss` и подключается через `resources/resources.qrc`.
 - `habits` ссылается на `categories`; `habit_records` ссылается на `habits` с каскадным удалением. Модель выполняет CRUD подготовленными запросами. Перечень требований и проверок приведён в [аудите](docs/audit.md).
 
 Лабораторные №2–17 интегрированы в проект и сохранены в Git-истории. Основная сборка выполняется через CMake; `HabitTracker.pro` оставлен для исторической совместимости и не требуется CMake-сборке.

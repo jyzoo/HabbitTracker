@@ -13,6 +13,7 @@
 #include <QTimeZone>
 #include <QtTest>
 
+// Проверяет расписание, хранение, форматы и настройки HabitTracker.
 class HabitTrackerTests : public QObject
 {
     Q_OBJECT

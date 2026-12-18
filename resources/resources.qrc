@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="styles/habittracker.qss">styles/habittracker.qss</file>
+    </qresource>
+</RCC>

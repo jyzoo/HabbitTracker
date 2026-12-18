@@ -1,0 +1,18 @@
+QWidget { background:#f4f6fb; color:#1e293b; }
+QLabel#eyebrow { color:#718096; font-size:12px; }
+QLabel#pageTitle { color:#172235; font-size:25px; font-weight:700; }
+QLabel#sectionTitle { color:#172235; font-size:17px; font-weight:650; }
+QFrame#statCard { background:white; border:1px solid #e8ecf3; border-radius:14px; }
+QLabel#statValue { color:#1b2940; font-size:24px; font-weight:700; }
+QLabel#statCaption { color:#788598; font-size:12px; }
+QPushButton { background:#ffffff; border:1px solid #dfe5ee; border-radius:9px; padding:8px 12px; color:#344258; }
+QPushButton:hover { background:#f0f4fa; }
+QPushButton#primaryButton { background:#4d68e8; color:white; border:0; font-weight:600; padding:10px 16px; }
+QPushButton#primaryButton:hover { background:#3e58d3; }
+QPushButton#completeButton { background:#4d68e8; color:white; border:0; font-weight:600; min-width:154px; }
+QPushButton#completeButton:disabled { background:#eef1f6; color:#9aa4b2; }
+QPushButton#quietButton { border:0; background:transparent; color:#75839a; }
+QProgressBar { border:0; background:#e9edf5; border-radius:5px; height:9px; text-align:center; }
+QProgressBar::chunk { background:#5873ef; border-radius:5px; }
+QListView { border:0; background:transparent; outline:0; }
+QFrame#demoPanel { background:#edf0f7; border-radius:10px; }
